@@ -1,0 +1,369 @@
+{
+  "state": "native development technical validation PASS within documented synthetic scope; OCI acceptance BLOCKED; Stage 03 unconditional gate NOT PASSED",
+  "jdk": {
+    "version": "Corretto 21.0.13.1.2",
+    "archive_sha256": "2aaa2a9a43143b20ff0b28c8d0da27407b97dc40b160d9a2f60a26965815e948",
+    "signature_fingerprint": "6DC3636DAE534049C8B94623A122542AB04F24E3",
+    "full_javac_release21": "PASS",
+    "trust_scope": "vendor SHA and signature against vendor-published key; independent archival signer statement still absent"
+  },
+  "maven": {
+    "version": "3.10.3",
+    "archive_sha512": "7d3df2acfb4fd2a6e0e2bd19509e336484cc7c205e6c26bdba4cf5656a6513ee64d97e8de0350eb484b8e905c9b4b0058b9a14086293fed788599b593a3c16ff",
+    "signature_fingerprint": "88BE34F94BDB2B5357044E2E3A387D43964143E3",
+    "signature": "PASS; official ASF release report independently matches",
+    "legacy_jansi_outer_jar_names": "not found; no full vulnerability scan"
+  },
+  "npm": {
+    "lock_sha256": "82e60c25d33395e51d5ee530ddfa09343ec260cab219864b7543777b44d48849",
+    "lock_entries": 77,
+    "audit": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 0,
+      "critical": 0,
+      "total": 0
+    },
+    "build": "PASS",
+    "dist_files": {
+      ".gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "assets/index-BQoqq1Rg.css": "0543b882bb6294fb5dc8a10db1ebbea0a5d8ab7780b95cc45601b693e684a1ba",
+      "assets/index-DmMKmuTU.js": "643e6e7780c59cb8e30cce624f2021d98793a87cc9ad851b0635caa6c7c48000",
+      "index.html": "f15b7fae33c75e612f95c926025b0d7e4ca6b65e7c64be1352dfb2bbe1d70e98"
+    }
+  },
+  "java": {
+    "boot": "4.0.10",
+    "reactor_projects": 19,
+    "modules": 18,
+    "placeholder_modules": 17,
+    "build": "PASS",
+    "bootstrap_jar_sha256": "5349d4a89887885640b4f53f2bc1c7ea212dcc63fc2301ed969d352a4bb006ec"
+  },
+  "flowable": {
+    "version": "8.0.0",
+    "junit_tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "database": "test-only H2 in-memory",
+    "scope": "real engine task lifecycle; not PostgreSQL/OA transaction acceptance"
+  },
+  "http": {
+    "assertions": 5,
+    "services": "Spring Boot, Vite, FastAPI; all stopped"
+  },
+  "remaining": [
+    "full dependency/Java vulnerability scan",
+    "formal business implementation",
+    "production-grade tenant identity/RLS integration",
+    "vector scale and query plans",
+    "Keycloak production IAM configuration and OA policy enforcement",
+    "concurrent transaction/relay, full broker recovery, production hardening",
+    "OCI01 BLOCKED: missing cgroup mount, no Docker/Podman CLI; actual image builds and full Compose acceptance pending",
+    "formal file service and OCR accuracy/layout/table throughput, malware scan, scoped URLs, cross-store reconciliation, storage TLS/encryption/HA/backup",
+    "real local/cloud model and embedding quality, true injection evaluations, durable versioned agent and approval orchestration, knowledge ACL, full AI evaluation dataset",
+    "GitHub source review/commit and release dependency locks/SBOM/security checks pending"
+  ],
+  "postgresql": {
+    "version": "17.12-0+deb13u1",
+    "pgvector": "0.8.0-1",
+    "jdbc": "42.7.14",
+    "source": "Debian trixie, trixie-security and trixie-updates signed InRelease and verified SHA256 indices",
+    "archive_sha256": {
+      "libpq5_17.12-0+deb13u1_amd64.deb": "b93ae6e06672919c28eb018e7e13af34f1a94fc357f21e28488d339faf53ec98",
+      "postgresql-17-pgvector_0.8.0-1_amd64.deb": "6e8a457eb252617b66cf7b2908c736127eae43703fffec94492ac131ca921515",
+      "postgresql-17_17.12-0+deb13u1_amd64.deb": "72443dcedfa0bdfa79dafdf414c18498b89929eeee1555e987c87154f3082fea",
+      "postgresql-client-17_17.12-0+deb13u1_amd64.deb": "53466b127f3f6e95c7a30352db7fcdd7b83d2143a03efbdcd005032b5047aa83"
+    },
+    "installation": "isolated dpkg-deb extraction; no maintainer scripts or system package installation",
+    "rls_checks": 8,
+    "rls_result": "PASS",
+    "vector": "extension, HNSW index creation and tenant-filtered cosine ranking PASS",
+    "flowable_postgresql_junit": {
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "scope": "synthetic single transaction rollback/commit of fact, workflow and Outbox row; duplicate key and repeated task completion blocked"
+    },
+    "loopback_only": true,
+    "service_stopped": true,
+    "temporary_data_removed": true,
+    "limitations": [
+      "no Keycloak or real tenant authentication",
+      "no HNSW query-plan/performance or concurrency verification",
+      "no broker delivery or crash recovery verification",
+      "no full security/production acceptance"
+    ]
+  },
+  "keycloak": {
+    "version": "26.8.4",
+    "official_release": "https://github.com/keycloak/keycloak/releases/tag/26.8.4",
+    "archive_sha1": "b18f6394faa0ae115e0a41be929f5c0b1682cbb0",
+    "archive_sha256": "2668ac3b86df262d3ee1356ab90610606d2648ef7f0cce7b718d62be52e9f9cd",
+    "integrity": "official SHA1 file and release asset SHA256 matched; not independent signature attestation",
+    "java": "Corretto 21.0.13.1.2",
+    "database": "PostgreSQL 17.12 disposable database; separate non-superuser role",
+    "spring_security": "7.0.9",
+    "oidc_discovery": "PASS",
+    "authorization_code_pkce_s256": "PASS two synthetic users",
+    "client_credentials": "PASS three independent service clients",
+    "http_assertions": 13,
+    "junit": {
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "scope": "real Keycloak tokens and real loopback Spring Security HTTP endpoints; synthetic server-side subject to tenant mapping; no actual business mutations",
+    "defects_resolved": [
+      "cookie_not_found in loopback-only synthetic HTTP login client",
+      "missing JWT audience caused null dereference; explicit rejection corrected and retested separately from wrong audience"
+    ],
+    "final_log_no_null_exception": true,
+    "service_stopped": true,
+    "temporary_data_removed": true,
+    "remaining": [
+      "production HTTPS, MFA, SSO, revocation/key rotation",
+      "negative issuer and expired token tests",
+      "complete RBAC+ABAC and live RLS identity integration",
+      "production security and vulnerability review",
+      "replace lab default Full Scope Allowed with explicit client role-scope mappings; evaluate deprecated default features"
+    ]
+  },
+  "rabbitmq": {
+    "version": "4.4.2",
+    "source": "https://github.com/rabbitmq/rabbitmq-server/releases/tag/v4.4.2",
+    "erlang": "27.3.4.1 (Debian 1:27.3.4.1+dfsg-1+deb13u4, ERTS 15.2.7)",
+    "amqp_java": "5.27.1",
+    "pika": "1.5.2",
+    "archive_sha256": {
+      "erlang-asn1_27.3.4.1+dfsg-1+deb13u4_amd64.deb": "9e5db5c3b3c06e147c429774da810c18394e175b9b52b11ee9883a6e0cecc14b",
+      "erlang-base_27.3.4.1+dfsg-1+deb13u4_amd64.deb": "4e7549befce957e9f52de97f32263eb74c12e7a782f3eb4c0f9099c416b6f355",
+      "erlang-crypto_27.3.4.1+dfsg-1+deb13u4_amd64.deb": "73f0da9331a72320f89be3f16925e071c98272504212f6482f00ae698f47d585",
+      "erlang-eldap_27.3.4.1+dfsg-1+deb13u4_amd64.deb": "8f8d79e9247fdca2114823a7d7755d4d638f01e60e78f35b71fba44706467092",
+      "erlang-inets_27.3.4.1+dfsg-1+deb13u4_amd64.deb": "3ca8773d140a0a96f64acf7c3dc1efe2682018d414f4dd1211c13ffa13a1e9bb",
+      "erlang-mnesia_27.3.4.1+dfsg-1+deb13u4_amd64.deb": "2e8b9b899572604e6c442ef7f10bdd6b0d1f9a57d004fe94e73b9783c558b310",
+      "erlang-os-mon_27.3.4.1+dfsg-1+deb13u4_amd64.deb": "bcce9405a2740a51b51e656a20879d63d125bf263c466479c2a89c27a8571996",
+      "erlang-parsetools_27.3.4.1+dfsg-1+deb13u4_amd64.deb": "7748a4591e27d9c3ebdcc1c150e4ff21bcd7b7b31a9d49e57b48dea8caa18f16",
+      "erlang-public-key_27.3.4.1+dfsg-1+deb13u4_amd64.deb": "8ff4c8d6f391e93318701cc5d952cbebf5bedc1bcbd5e2608231784f7a067e45",
+      "erlang-runtime-tools_27.3.4.1+dfsg-1+deb13u4_amd64.deb": "d2e9a9d1afab50e132b6eba0f6ae806cfedf8d220759747ccdb9df303e69cb23",
+      "erlang-snmp_27.3.4.1+dfsg-1+deb13u4_amd64.deb": "55da011febee6766286125157859cac64384864f0adf6a95b13f2339921aabcc",
+      "erlang-ssl_27.3.4.1+dfsg-1+deb13u4_amd64.deb": "46e2157451987d62eea85dfca2190ea7054bef7861123c34b921aac06ca19fbb",
+      "erlang-syntax-tools_27.3.4.1+dfsg-1+deb13u4_amd64.deb": "9911e92239bf1b0ff77e1b39a07f2e57ee7cd716fc5d9024c196d6c7c72ed339",
+      "erlang-tools_27.3.4.1+dfsg-1+deb13u4_amd64.deb": "115645a446bd6e7531d0e6e156a96bb8860c1a8bfa5d79a488327321b71d6c14",
+      "erlang-xmerl_27.3.4.1+dfsg-1+deb13u4_amd64.deb": "cac70cd8eda4c46ef4440709399c7a6ffab843026867fad0299a75ce2239613d",
+      "pika-1.5.2-py3-none-any.whl": "5957406437e5d8d25ff4d214b155bbb2d619e8ba203becbd3f1a842226f4d6d0",
+      "rabbitmq-server-generic-unix-4.4.2.tar.xz": "0760d7f6e6701efce0cd2dd54a74eb17676b82934247b46cf674137c98d99280"
+    },
+    "integrity": "Erlang from prior verified Debian signed index, RabbitMQ official release asset SHA256, Pika official PyPI wheel SHA256; no independent publisher signature for RabbitMQ/Pika",
+    "checks": [
+      "MQ01 real broker AMQP connection",
+      "MQ02 all test network listeners loopback",
+      "MQ03 Java Python bidirectional delivery",
+      "MQ04 mandatory unroutable rejection",
+      "MQ05 business and outbox rollback",
+      "MQ06 committed outbox pending",
+      "MQ07 confirm-before-mark duplicate window",
+      "MQ08 confirm then sent marker",
+      "MQ09 unacked message redelivered",
+      "MQ10 Inbox dedup prevents second effect",
+      "MQ11 TTL retry and x-death",
+      "MQ12 retry exhaustion DLQ",
+      "MQ13 broker down outbox remains pending",
+      "MQ14 persistent message survives broker stop/start",
+      "MQ15 restart relay duplicate still one effect"
+    ],
+    "checks_passed": 15,
+    "junit": {
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "service_stopped": true,
+    "temporary_data_removed": true,
+    "scope": "single broker and synthetic PostgreSQL relay/inbox; Java and Python AMQP interop; graceful stop/start and unacked connection-close redelivery",
+    "remaining": [
+      "multi-relay concurrency",
+      "quorum/HA/TLS/broker ACL",
+      "actual business workers and durable retry budgets",
+      "DLQ replay idempotence",
+      "hard failure recovery and performance",
+      "Pika BlockingConnection deprecated; supported adapter selection",
+      "SLF4J binding for production logging"
+    ]
+  },
+  "seaweedfs": {
+    "version": "4.59",
+    "commit": "60e76eee9075655a9020b59f1251431b2241f40a",
+    "source": "https://github.com/seaweedfs/seaweedfs/releases/tag/4.59",
+    "boto3": "1.45.9",
+    "botocore": "1.45.9",
+    "aws_sdk_java": "2.61.8",
+    "archive_sha256": {
+      "linux_amd64.tar.gz": "6d4d63ecde9772b34aea4a23d159179dab050ad5d0163d2718d619c88728d8ab",
+      "boto3-1.45.9-py3-none-any.whl": "e812ebc9814cf9c651d0af598aca8e0ea391a1f6318e798e7deb37d895b8f25a",
+      "botocore-1.45.9-py3-none-any.whl": "dba4c1df6fc3ee5e4f718332628146c87f1897877ddfcb733a9de0670ece6973",
+      "jmespath-1.1.0-py3-none-any.whl": "a5663118de4908c91729bea0acadca56526eb2698e83de10cd116ae0f4e97c64",
+      "python_dateutil-4.0.0-py3-none-any.whl": "a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c",
+      "s3transfer-0.19.5-py3-none-any.whl": "0b4f8516a5dda809eba31d0838da0222a267363f9d7666fb7f8e03aeed69790f",
+      "tzdata-2026.6-py2.py3-none-any.whl": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec",
+      "urllib3-2.8.1-py3-none-any.whl": "12e17a1ecf5a4b92c85b50e43c624b039033bf0ffadb98f77cd8e53fa57b0435"
+    },
+    "integrity": "official release asset SHA256 and official PyPI wheel SHA256; no independent publisher signature",
+    "checks": [
+      "FS01 actual S3 discovery",
+      "FS02 data and grpc loopback listeners",
+      "FS03 Java Python upload download",
+      "FS04 SHA256 integrity and metadata",
+      "FS05 anonymous access denied",
+      "FS06 invalid credentials denied",
+      "FS07 tenant A read B denied",
+      "FS08 tenant B write A denied",
+      "FS09 cross tenant list denied",
+      "FS10 native S3 versions retain old and new bytes",
+      "FS11 verified object and version metadata association",
+      "FS12 PostgreSQL RLS excludes other tenant",
+      "FS13 metadata default deny without context",
+      "FS14 tenant cannot overwrite archived scan",
+      "FS15 tenant cannot delete archived scan",
+      "FS16 archive is readable by assigned tenant not B",
+      "FS17 files and native previous version survive restart",
+      "FS18 archived file SHA256 matches persisted metadata after restart",
+      "FS19 archive permission survives restart"
+    ],
+    "checks_passed": 19,
+    "junit": {
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "defects_resolved": [
+      "combined server fatal on prohibited Unix socket; use normal separate master/volume/filer/S3 TCP commands without changing host security",
+      "first write timeout while filer awaits lock ring; bounded startup delay and extended read timeout"
+    ],
+    "service_stopped": true,
+    "temporary_data_removed": true,
+    "scope": "synthetic PDFs and strings, actual loopback S3 and PostgreSQL RLS metadata, native S3 version history and graceful restart",
+    "remaining": [
+      "production readiness checks, TLS and at-rest encryption (SSE-S3 disabled in lab)",
+      "OA backend identity/authorization and scoped file URLs",
+      "archive worker/admin trusted, no WORM/object lock guarantee",
+      "cross-store compensation/cleanup, OCR and malware scanner",
+      "multi-node deployment, abrupt crash, backups and performance",
+      "production license/security review; Java logging provider"
+    ]
+  },
+  "integrated_agent_ocr": {
+    "status": "PASS_LIMITED_SYNTHETIC_SCOPE",
+    "checks": [
+      "AG01 synthetic scan uploaded and SHA stored",
+      "AG02 actual RabbitMQ OCR consumer and committed index",
+      "AG03 bilingual OCR source text and coordinates",
+      "AG04 duplicate event idempotent",
+      "AG05 corrupt file hash rejected to DLQ",
+      "AG06 genuine Keycloak service token and mock Agent",
+      "AG07 hybrid retrieval and source SHA/version citation",
+      "AG08 unpublished and other tenant excluded",
+      "AG09 candidate amount requires human confirmation",
+      "AG10 other role has distinct risk",
+      "AG11 injection treated as untrusted source",
+      "AG12 actual token unauthorized cross tenant",
+      "AG13 missing wrong-audience human tokens denied",
+      "AG14 unpublished Agent version rejected",
+      "AG15 all formal actions blocked",
+      "AG16 human Q&A separate from formal records",
+      "AG17 B human retrieval isolated",
+      "AG18 database default deny and no Agent writes",
+      "AG19 Agent role cannot alter knowledge",
+      "AG20 Java actual authenticated Agent call",
+      "AG21 simultaneous OA web API stack health",
+      "AG22 broker and Agent loopback only",
+      "AG23 Spring Security gateway -> Agent service -> knowledge, B and service initiators denied",
+      "AG24 private multi-turn context",
+      "AG25 personal session cross-identity denied",
+      "AG26 direct formal API absent"
+    ],
+    "checks_passed": 26,
+    "stack_health": [
+      "PASS STACK-01 real Spring Boot HTTP health",
+      "PASS STACK-02 real FastAPI loopback HTTP health",
+      "PASS STACK-03 real Vite development page served",
+      "PASS STACK-04 Vite reverse proxy to real Spring Boot API",
+      "PASS STACK-05 Node same-origin HTTP request"
+    ],
+    "storage_retest_passed": 19,
+    "skeleton_regression_passed": 18,
+    "spring_gateway_junit": {
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "oidc_base_junit": {
+      "tests": 2,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 1,
+      "note": "new gateway test intentionally separate when Agent service available; later passed 1/1"
+    },
+    "ocr": {
+      "tesseract": "5.5.0",
+      "pdftoppm": "26.05.0",
+      "language_data": {
+        "eng_sha256": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+        "chi_sim_sha256": "a5fcb6f0db1e1d6d8522f39db4e848f05984669172e584e8d76b6b3141e1f730"
+      },
+      "input": "synthetic bilingual one-page image-only PDF",
+      "amount": 12000,
+      "source_location": "word-level page and raster pixel coordinates",
+      "standalone_word_boxes": 9
+    },
+    "model": "deterministic local mock, no actual model invocation or trained embeddings",
+    "scope": "real Keycloak JWT, Spring Security lab endpoint, FastAPI, PostgreSQL+pgvector lexical/cosine, RabbitMQ, SeaweedFS S3, OCR worker, Java 21 and simultaneous Vue/Spring/FastAPI health. Isolated fixed synthetic tenants/roles/documents; no production actions.",
+    "defects_resolved": [
+      "initial integration OCR plain text due to isolated tessdata missing configs/tsv; linked host read-only config directory, asserted TSV header, reran real pipeline successfully"
+    ],
+    "service_stopped": true,
+    "temporary_data_removed": true,
+    "limitations": [
+      "test-only routes and fixed context/mapping, no full OA business operation",
+      "fixed synthetic vector and mock model, no LLM or extraction quality benchmark",
+      "private multi-turn in memory only, no durable approval records",
+      "Pika BlockingConnection deprecated; Java HTTP upgrade warning, production dependencies and logging still require review"
+    ]
+  },
+  "oci": {
+    "status": "BLOCKED",
+    "artifact_integrity": "cached previously signature-verified Debian index verified against exact Release SHA256; all 3 package SHA256s checked",
+    "artifacts": {
+      "busybox-static": {
+        "version": "1:1.37.0-6+b9",
+        "sha256": "598a3fd92bdafc34cd81196b2952ad36e910e47a4ecf162f8ce5e8e262598e53",
+        "source": "https://deb.debian.org/debian/pool/main/b/busybox/busybox-static_1.37.0-6+b9_amd64.deb"
+      },
+      "runc": {
+        "version": "1.1.15+ds1-2+deb13u1",
+        "sha256": "011a9400344c6412f8fbb9184c03fd7051faa45612de0d9cfc907ec8a1a20005",
+        "source": "https://deb.debian.org/debian-security/pool/updates/main/r/runc/runc_1.1.15+ds1-2+deb13u1_amd64.deb"
+      },
+      "tesseract-ocr-chi-sim": {
+        "version": "1:4.1.0-2",
+        "sha256": "035f20a3e317343c1b88f6db546225eda9b5857078729c009662e0b3e0fb5d57",
+        "source": "https://deb.debian.org/debian/pool/main/t/tesseract-lang/tesseract-ocr-chi-sim_4.1.0-2_all.deb"
+      }
+    },
+    "runc_version": "1.1.15+ds1-2+deb13u1",
+    "attempt": "standard rootless synthetic busybox echo, read-only rootfs, no privileges, isolated network",
+    "exit_code": 1,
+    "error": "no cgroup mount found in mountinfo",
+    "docker_cli": false,
+    "podman_cli": false,
+    "compose_input_checks": "PASS_STATIC_ONLY",
+    "actual_compose_run": false,
+    "host_control_changed": false
+  }
+}

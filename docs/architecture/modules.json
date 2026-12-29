@@ -1,0 +1,29 @@
+{
+  "source": "EB-02 V1.0",
+  "oa_modules": [
+    "oa-bootstrap",
+    "oa-common",
+    "oa-identity",
+    "oa-organization",
+    "oa-authorization",
+    "oa-masterdata",
+    "oa-object",
+    "oa-form",
+    "oa-workflow",
+    "oa-file",
+    "oa-archive",
+    "oa-contract",
+    "oa-seal",
+    "oa-application",
+    "oa-workbench",
+    "oa-notification",
+    "oa-integration",
+    "oa-audit"
+  ],
+  "boundaries": [
+    "OA authority for formal business facts",
+    "AI and workers may not approve/pay/sign/seal",
+    "No direct cross-service storage writes",
+    "No actual business implementation in Stage 02-C"
+  ]
+}

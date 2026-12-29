@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Stage02C lab health response",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "status",
+    "mode",
+    "component"
+  ],
+  "properties": {
+    "status": {
+      "const": "ok"
+    },
+    "mode": {
+      "const": "stage02c-synthetic"
+    },
+    "component": {
+      "enum": [
+        "oa",
+        "agent",
+        "worker"
+      ]
+    },
+    "external_model": {
+      "const": false
+    },
+    "formal_execution": {
+      "const": false
+    },
+    "consuming": {
+      "const": false
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "component": {
+            "const": "agent"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "external_model",
+          "formal_execution"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "component": {
+            "const": "worker"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "consuming",
+          "formal_execution"
+        ]
+      }
+    }
+  ]
+}

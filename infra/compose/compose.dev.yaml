@@ -1,0 +1,58 @@
+name: intelligent-oa-lab
+services:
+  postgres-oa:
+    image: ${OA_PG_IMAGE:?provide verified digest}
+    pull_policy: never
+    environment:
+      POSTGRES_DB: oa_lab
+      POSTGRES_USER: oa_lab_admin
+      POSTGRES_PASSWORD: ${OA_PG_PASSWORD:?provide isolated value}
+    networks: [lab]
+    volumes: [oa-db:/var/lib/postgresql/data]
+  postgres-ai:
+    image: ${AI_PG_VECTOR_IMAGE:?provide verified digest}
+    pull_policy: never
+    environment:
+      POSTGRES_DB: ai_lab
+      POSTGRES_USER: ai_lab_admin
+      POSTGRES_PASSWORD: ${AI_PG_PASSWORD:?provide isolated value}
+    networks: [lab]
+    volumes: [ai-db:/var/lib/postgresql/data]
+  postgres-identity:
+    image: ${AUTH_PG_IMAGE:?provide verified digest}
+    pull_policy: never
+    environment:
+      POSTGRES_DB: keycloak_lab
+      POSTGRES_USER: keycloak_lab_admin
+      POSTGRES_PASSWORD: ${AUTH_PG_PASSWORD:?provide isolated value}
+    networks: [lab]
+    volumes: [auth-db:/var/lib/postgresql/data]
+  keycloak:
+    image: ${KEYCLOAK_IMAGE:?provide verified digest}
+    pull_policy: never
+    command: [start-dev]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres-identity:5432/keycloak_lab
+      KC_DB_USERNAME: keycloak_lab_admin
+      KC_DB_PASSWORD: ${AUTH_PG_PASSWORD:?provide isolated value}
+      KC_BOOTSTRAP_ADMIN_USERNAME: lab_admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?provide isolated value}
+    networks: [lab]
+    depends_on: [postgres-identity]
+  rabbitmq:
+    image: ${RABBITMQ_IMAGE:?provide verified digest}
+    pull_policy: never
+    environment:
+      RABBITMQ_DEFAULT_USER: lab_mq_admin
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?provide isolated value}
+    networks: [lab]
+    volumes: [mq-data:/var/lib/rabbitmq]
+networks:
+  lab:
+    internal: true
+volumes:
+  oa-db: {}
+  ai-db: {}
+  auth-db: {}
+  mq-data: {}

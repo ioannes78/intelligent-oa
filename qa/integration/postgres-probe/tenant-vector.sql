@@ -1,0 +1,34 @@
+\set ON_ERROR_STOP on
+CREATE EXTENSION vector;
+CREATE ROLE lab_tenant NOLOGIN NOBYPASSRLS;
+CREATE TABLE lab_docs (tenant_id text NOT NULL, doc_id text NOT NULL, embedding vector(3), PRIMARY KEY(tenant_id,doc_id));
+INSERT INTO lab_docs VALUES ('A','a1','[1,0,0]'),('A','a2','[0,1,0]'),('B','b1','[1,0,0]');
+CREATE INDEX lab_docs_hnsw ON lab_docs USING hnsw (embedding vector_cosine_ops);
+ALTER TABLE lab_docs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE lab_docs FORCE ROW LEVEL SECURITY;
+CREATE POLICY lab_isolation ON lab_docs TO lab_tenant USING (tenant_id = current_setting('app.tenant_id',true)) WITH CHECK (tenant_id = current_setting('app.tenant_id',true));
+GRANT SELECT,INSERT,UPDATE,DELETE ON lab_docs TO lab_tenant;
+SET ROLE lab_tenant;
+DO $$BEGIN IF (SELECT count(*) FROM lab_docs) <> 0 THEN RAISE EXCEPTION 'no context leaks'; END IF; RAISE NOTICE 'RLS01 no context: PASS'; END$$;
+BEGIN;
+SET LOCAL app.tenant_id='A';
+DO $$BEGIN
+ IF (SELECT count(*) FROM lab_docs) <> 2 THEN RAISE EXCEPTION 'A scope'; END IF;
+ IF EXISTS (SELECT 1 FROM lab_docs WHERE doc_id='b1') THEN RAISE EXCEPTION 'direct id leaks'; END IF;
+ RAISE NOTICE 'RLS02/03 tenant A and cross-tenant ID: PASS';
+ IF (SELECT doc_id FROM lab_docs ORDER BY embedding <=> '[1,0,0]'::vector LIMIT 1) <> 'a1' THEN RAISE EXCEPTION 'vector ranking'; END IF;
+ RAISE NOTICE 'VEC01 tenant-filtered cosine ranking: PASS';
+ BEGIN INSERT INTO lab_docs VALUES ('B','forbidden','[0,0,1]'); RAISE EXCEPTION 'cross-tenant insert allowed'; EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'RLS04 cross-tenant insert denied: PASS'; END;
+ BEGIN UPDATE lab_docs SET tenant_id='B' WHERE doc_id='a1'; RAISE EXCEPTION 'cross-tenant update allowed'; EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'RLS05 cross-tenant update denied: PASS'; END;
+ INSERT INTO lab_docs VALUES ('A','a3','[0,0,1]');
+ IF (SELECT count(*) FROM lab_docs) <> 3 THEN RAISE EXCEPTION 'own insert failed'; END IF;
+ RAISE NOTICE 'RLS06 own insert: PASS';
+END$$;
+ROLLBACK;
+DO $$BEGIN IF (SELECT count(*) FROM lab_docs) <> 0 THEN RAISE EXCEPTION 'context not reset'; END IF; RAISE NOTICE 'RLS07 transaction context reset: PASS'; END$$;
+BEGIN;
+SET LOCAL app.tenant_id='B';
+DO $$BEGIN IF (SELECT count(*) FROM lab_docs) <> 1 OR EXISTS (SELECT 1 FROM lab_docs WHERE doc_id='a1') THEN RAISE EXCEPTION 'B scope'; END IF; RAISE NOTICE 'RLS08 tenant B reuse: PASS'; END$$;
+COMMIT;
+RESET ROLE;
+SELECT extversion FROM pg_extension WHERE extname='vector';

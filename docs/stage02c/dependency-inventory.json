@@ -1,0 +1,34 @@
+{
+  "scope": "local observed direct lab versions, npm lock package entries and verified artifact records; not a complete release SBOM or vulnerability clearance",
+  "npm_lock_sha256": "82e60c25d33395e51d5ee530ddfa09343ec260cab219864b7543777b44d48849",
+  "npm_package_entries": 78,
+  "python_observed": {
+    "Pillow": "13.0.0",
+    "PyJWT": "2.13.0",
+    "cryptography": "50.0.0",
+    "fastapi": "0.141.1",
+    "pydantic": "2.13.4",
+    "uvicorn": "0.52.1",
+    "PyYAML": "6.0.3"
+  },
+  "ocr_oci_artifacts": {
+    "busybox-static": {
+      "version": "1:1.37.0-6+b9",
+      "sha256": "598a3fd92bdafc34cd81196b2952ad36e910e47a4ecf162f8ce5e8e262598e53",
+      "source": "https://deb.debian.org/debian/pool/main/b/busybox/busybox-static_1.37.0-6+b9_amd64.deb"
+    },
+    "runc": {
+      "version": "1.1.15+ds1-2+deb13u1",
+      "sha256": "011a9400344c6412f8fbb9184c03fd7051faa45612de0d9cfc907ec8a1a20005",
+      "source": "https://deb.debian.org/debian-security/pool/updates/main/r/runc/runc_1.1.15+ds1-2+deb13u1_amd64.deb"
+    },
+    "tesseract-ocr-chi-sim": {
+      "version": "1:4.1.0-2",
+      "sha256": "035f20a3e317343c1b88f6db546225eda9b5857078729c009662e0b3e0fb5d57",
+      "source": "https://deb.debian.org/debian/pool/main/t/tesseract-lang/tesseract-ocr-chi-sim_4.1.0-2_all.deb"
+    }
+  },
+  "java_release_lock": "not yet generated; lab reactor and PoC builds verified",
+  "python_release_lock": "not yet generated; existing environment and verified wheels used",
+  "security_review": "prior npm audit snapshot; no complete Java/Python/CVE scan or product release approval"
+}

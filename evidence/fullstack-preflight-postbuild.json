@@ -1,0 +1,20 @@
+{
+  "checks": {
+    "java": true,
+    "javac": true,
+    "mvn": true,
+    "node": true,
+    "npm": true,
+    "python3": true,
+    "git": true,
+    "oci_cli": false,
+    "npm_lock": true,
+    "vue_installed": true,
+    "agent_venv": true,
+    "worker_venv": true
+  },
+  "prerequisite_paths_ready": false,
+  "full_stack_build_verified": false,
+  "full_stack_ready": false,
+  "note": "Offline path checks only; exit 0 would indicate input paths present, not build/service health."
+}

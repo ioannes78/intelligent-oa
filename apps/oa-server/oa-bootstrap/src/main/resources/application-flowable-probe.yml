@@ -1,0 +1,8 @@
+spring:
+  datasource:
+    url: ${OA_LAB_JDBC_URL}
+    username: ${OA_LAB_DB_USER}
+    password: ${OA_LAB_DB_PASSWORD}
+flowable:
+  database-schema-update: false
+  async-executor-activate: false

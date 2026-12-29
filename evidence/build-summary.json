@@ -1,0 +1,67 @@
+{
+  "state": "development verification only; not full stack frozen or deployed",
+  "jdk": {
+    "version": "Corretto 21.0.13.1.2",
+    "archive_sha256": "2aaa2a9a43143b20ff0b28c8d0da27407b97dc40b160d9a2f60a26965815e948",
+    "signature_fingerprint": "6DC3636DAE534049C8B94623A122542AB04F24E3",
+    "full_javac_release21": "PASS",
+    "trust_scope": "vendor SHA and signature against vendor-published key; independent archival signer statement still absent"
+  },
+  "maven": {
+    "version": "3.10.3",
+    "archive_sha512": "7d3df2acfb4fd2a6e0e2bd19509e336484cc7c205e6c26bdba4cf5656a6513ee64d97e8de0350eb484b8e905c9b4b0058b9a14086293fed788599b593a3c16ff",
+    "signature_fingerprint": "88BE34F94BDB2B5357044E2E3A387D43964143E3",
+    "signature": "PASS; official ASF release report independently matches",
+    "legacy_jansi_outer_jar_names": "not found; no full vulnerability scan"
+  },
+  "npm": {
+    "lock_sha256": "82e60c25d33395e51d5ee530ddfa09343ec260cab219864b7543777b44d48849",
+    "lock_entries": 77,
+    "audit": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 0,
+      "critical": 0,
+      "total": 0
+    },
+    "build": "PASS",
+    "dist_files": {
+      ".gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "assets/index-BQoqq1Rg.css": "0543b882bb6294fb5dc8a10db1ebbea0a5d8ab7780b95cc45601b693e684a1ba",
+      "assets/index-DmMKmuTU.js": "643e6e7780c59cb8e30cce624f2021d98793a87cc9ad851b0635caa6c7c48000",
+      "index.html": "f15b7fae33c75e612f95c926025b0d7e4ca6b65e7c64be1352dfb2bbe1d70e98"
+    }
+  },
+  "java": {
+    "boot": "4.0.10",
+    "reactor_projects": 19,
+    "modules": 18,
+    "placeholder_modules": 17,
+    "build": "PASS",
+    "bootstrap_jar_sha256": "5349d4a89887885640b4f53f2bc1c7ea212dcc63fc2301ed969d352a4bb006ec"
+  },
+  "flowable": {
+    "version": "8.0.0",
+    "junit_tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "database": "test-only H2 in-memory",
+    "scope": "real engine task lifecycle; not PostgreSQL/OA transaction acceptance"
+  },
+  "http": {
+    "assertions": 5,
+    "services": "Spring Boot, Vite, FastAPI; all stopped"
+  },
+  "remaining": [
+    "PostgreSQL+pgvector",
+    "Keycloak",
+    "RabbitMQ",
+    "SeaweedFS",
+    "OCI runtime",
+    "real tenant RLS",
+    "same transaction and recovery on target PostgreSQL",
+    "full dependency/Java vulnerability scan",
+    "formal business implementation"
+  ]
+}

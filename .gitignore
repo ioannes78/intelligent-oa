@@ -1,0 +1,20 @@
+# Local inputs / credentials / outputs
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.jks
+*.db
+*.sqlite*
+node_modules/
+dist/
+target/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+evidence/
+artifacts/
+models/

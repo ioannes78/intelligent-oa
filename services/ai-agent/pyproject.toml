@@ -1,0 +1,5 @@
+[project]
+name = "intelligent-oa-agent-lab"
+version = "0.0.0"
+requires-python = ">=3.12,<3.13"
+dependencies = ["fastapi==0.141.1", "pydantic==2.13.4", "uvicorn==0.52.1"]

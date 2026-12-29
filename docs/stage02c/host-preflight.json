@@ -1,0 +1,10 @@
+{
+  "docker_cli": false,
+  "podman_cli": false,
+  "cgroup_mount_present": false,
+  "verified_local_jdk": true,
+  "verified_local_maven": true,
+  "verified_local_runc": true,
+  "compose_static_checks_pass": true,
+  "compose_actual_run": false
+}

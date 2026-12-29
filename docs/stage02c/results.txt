@@ -1,0 +1,58 @@
+Stage 02-C executed check labels, 2026-12-30 Asia/Shanghai
+Standalone storage rerun 19/19
+FS01 actual S3 discovery: PASS
+FS02 data and grpc loopback listeners: PASS
+FS03 Java Python upload download: PASS
+FS04 SHA256 integrity and metadata: PASS
+FS05 anonymous access denied: PASS
+FS06 invalid credentials denied: PASS
+FS07 tenant A read B denied: PASS
+FS08 tenant B write A denied: PASS
+FS09 cross tenant list denied: PASS
+FS10 native S3 versions retain old and new bytes: PASS
+FS11 verified object and version metadata association: PASS
+FS12 PostgreSQL RLS excludes other tenant: PASS
+FS13 metadata default deny without context: PASS
+FS14 tenant cannot overwrite archived scan: PASS
+FS15 tenant cannot delete archived scan: PASS
+FS16 archive is readable by assigned tenant not B: PASS
+FS17 files and native previous version survive restart: PASS
+FS18 archived file SHA256 matches persisted metadata after restart: PASS
+FS19 archive permission survives restart: PASS
+Integrated retry 26/26
+AG01 synthetic scan uploaded and SHA stored: PASS
+AG02 actual RabbitMQ OCR consumer and committed index: PASS
+AG03 bilingual OCR source text and coordinates: PASS
+AG04 duplicate event idempotent: PASS
+AG05 corrupt file hash rejected to DLQ: PASS
+AG06 genuine Keycloak service token and mock Agent: PASS
+AG07 hybrid retrieval and source SHA/version citation: PASS
+AG08 unpublished and other tenant excluded: PASS
+AG09 candidate amount requires human confirmation: PASS
+AG10 other role has distinct risk: PASS
+AG11 injection treated as untrusted source: PASS
+AG12 actual token unauthorized cross tenant: PASS
+AG13 missing wrong-audience human tokens denied: PASS
+AG14 unpublished Agent version rejected: PASS
+AG15 all formal actions blocked: PASS
+AG16 human Q&A separate from formal records: PASS
+AG17 B human retrieval isolated: PASS
+AG18 database default deny and no Agent writes: PASS
+AG19 Agent role cannot alter knowledge: PASS
+AG20 Java actual authenticated Agent call: PASS
+AG21 simultaneous OA web API stack health: PASS
+AG22 broker and Agent loopback only: PASS
+AG23 Spring Security gateway -> Agent service -> knowledge, B and service initiators denied: PASS
+AG24 private multi-turn context: PASS
+AG25 personal session cross-identity denied: PASS
+AG26 direct formal API absent: PASS
+PASS STACK-01 real Spring Boot HTTP health
+PASS STACK-02 real FastAPI loopback HTTP health
+PASS STACK-03 real Vite development page served
+PASS STACK-04 Vite reverse proxy to real Spring Boot API
+PASS STACK-05 Node same-origin HTTP request
+Spring gateway JUnit: tests=1 failures=0 errors=0 skipped=0
+Skeleton regression: 18/18
+OCI01 BLOCKED: no cgroup mount found in mountinfo
+Nested test process exited 0; all created temporary directories removed
+No formal business execution or GitHub writes

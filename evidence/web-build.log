@@ -1,0 +1,15 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> @intelligent-oa/web@0.0.0 build
+> vue-tsc --noEmit && vite build
+
+vite v8.4.5 building client environment for production...
+transforming...
+✓ 13 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                  0.37 kB │ gzip:  0.30 kB
+dist/assets/index-BQoqq1Rg.css   0.23 kB │ gzip:  0.18 kB
+dist/assets/index-DmMKmuTU.js   64.27 kB │ gzip: 25.44 kB
+
+✓ built in 792ms

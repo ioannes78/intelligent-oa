@@ -1,0 +1,14 @@
+openapi: 3.1.0
+info:
+  title: Stage 02-C lab OA health endpoint (not DEL-11 product API)
+  version: 0.0.0
+paths:
+  /api/lab/health:
+    get:
+      responses:
+        '200':
+          description: Synthetic OA health
+          content:
+            application/json:
+              schema:
+                $ref: '../schemas/lab-health.schema.json'

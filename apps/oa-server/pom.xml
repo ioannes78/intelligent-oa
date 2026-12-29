@@ -1,0 +1,26 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-parent</artifactId><version>4.0.10</version><relativePath/></parent>
+  <groupId>internal.intelligentoa</groupId><artifactId>oa-parent</artifactId><version>0.0.0-SNAPSHOT</version><packaging>pom</packaging>
+  <properties><java.version>21</java.version><flowable.version>8.0.0</flowable.version></properties>
+  <modules>
+    <module>oa-bootstrap</module>
+    <module>oa-common</module>
+    <module>oa-identity</module>
+    <module>oa-organization</module>
+    <module>oa-authorization</module>
+    <module>oa-masterdata</module>
+    <module>oa-object</module>
+    <module>oa-form</module>
+    <module>oa-workflow</module>
+    <module>oa-file</module>
+    <module>oa-archive</module>
+    <module>oa-contract</module>
+    <module>oa-seal</module>
+    <module>oa-application</module>
+    <module>oa-workbench</module>
+    <module>oa-notification</module>
+    <module>oa-integration</module>
+    <module>oa-audit</module>
+  </modules>
+</project>

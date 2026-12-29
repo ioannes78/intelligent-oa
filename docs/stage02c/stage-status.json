@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-30",
+  "stage": "02-C",
+  "decision": "A",
+  "status": "CLOSED-CONDITIONAL",
+  "approval": "采用方案 A，先完成 Stage 02-C 有条件关闭。",
+  "source_checkpoint": {
+    "file": "intelligent-oa-stage02c-closeout-v7.zip",
+    "sha256": "16d31dc756be3ca3fd2e136034ce5e9aa3a990404b1cf0787495303a93231271",
+    "files": 175
+  },
+  "stage03": {
+    "status": "CONDITIONAL-ENTRY-NOT-STARTED",
+    "formal_coding_started": false
+  },
+  "open_gates": [
+    {
+      "id": "C-OCI-01",
+      "status": "BLOCKED",
+      "actual_oci": "BLOCKED",
+      "actual_compose": "NOT-RUN",
+      "static_compose": "PASS-STATIC-ONLY",
+      "blocks": [
+        "container deployment acceptance",
+        "production deployment/release"
+      ],
+      "unblocks": [
+        "native development planning and later implementation subject to project direction"
+      ],
+      "close_before": "first formal production deployment/release",
+      "evidence": "host-acceptance.md"
+    }
+  ],
+  "design_baselines": [
+    "OA-DESIGN-BL-V1.0",
+    "OA-DD-BL-V1.0"
+  ],
+  "prior_evidence_unchanged": true,
+  "github_written": false,
+  "new_service_execution": false
+}

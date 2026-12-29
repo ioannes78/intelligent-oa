@@ -1,0 +1,8 @@
+PASS STACK-01 real Spring Boot HTTP health
+PASS STACK-02 real FastAPI loopback HTTP health
+PASS STACK-03 real Vite development page served
+PASS STACK-04 Vite reverse proxy to real Spring Boot API
+PASS STACK-05 Node same-origin HTTP request
+STOP web exit=143
+STOP agent exit=-15
+STOP oa exit=143
