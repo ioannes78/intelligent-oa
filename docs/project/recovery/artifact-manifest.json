@@ -1,0 +1,220 @@
+{
+  "schema_version": 1,
+  "scope": "historical V8 archive evidence, not release lock or newly authenticated publisher",
+  "source": [
+    "docs/architecture/stage02c-verified.json",
+    "docs/stage02c/dependency-inventory.json"
+  ],
+  "items": [
+    {
+      "group": "jdk",
+      "path": "downloads/amazon-corretto-21.0.13.1.2-linux-x64.tar.gz",
+      "algorithm": "sha256",
+      "digest": "2aaa2a9a43143b20ff0b28c8d0da27407b97dc40b160d9a2f60a26965815e948"
+    },
+    {
+      "group": "maven",
+      "path": "downloads/apache-maven-3.10.3-bin.tar.gz",
+      "algorithm": "sha512",
+      "digest": "7d3df2acfb4fd2a6e0e2bd19509e336484cc7c205e6c26bdba4cf5656a6513ee64d97e8de0350eb484b8e905c9b4b0058b9a14086293fed788599b593a3c16ff"
+    },
+    {
+      "group": "keycloak",
+      "path": "keycloak-lab/downloads/keycloak-26.8.4.tar.gz",
+      "algorithm": "sha256",
+      "digest": "2668ac3b86df262d3ee1356ab90610606d2648ef7f0cce7b718d62be52e9f9cd"
+    },
+    {
+      "group": "postgresql",
+      "path": "postgresql-lab/downloads/libpq5_17.12-0+deb13u1_amd64.deb",
+      "algorithm": "sha256",
+      "digest": "b93ae6e06672919c28eb018e7e13af34f1a94fc357f21e28488d339faf53ec98"
+    },
+    {
+      "group": "postgresql",
+      "path": "postgresql-lab/downloads/postgresql-17-pgvector_0.8.0-1_amd64.deb",
+      "algorithm": "sha256",
+      "digest": "6e8a457eb252617b66cf7b2908c736127eae43703fffec94492ac131ca921515"
+    },
+    {
+      "group": "postgresql",
+      "path": "postgresql-lab/downloads/postgresql-17_17.12-0+deb13u1_amd64.deb",
+      "algorithm": "sha256",
+      "digest": "72443dcedfa0bdfa79dafdf414c18498b89929eeee1555e987c87154f3082fea"
+    },
+    {
+      "group": "postgresql",
+      "path": "postgresql-lab/downloads/postgresql-client-17_17.12-0+deb13u1_amd64.deb",
+      "algorithm": "sha256",
+      "digest": "53466b127f3f6e95c7a30352db7fcdd7b83d2143a03efbdcd005032b5047aa83"
+    },
+    {
+      "group": "rabbitmq",
+      "path": "rabbitmq-lab/downloads/erlang-asn1_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+      "algorithm": "sha256",
+      "digest": "9e5db5c3b3c06e147c429774da810c18394e175b9b52b11ee9883a6e0cecc14b"
+    },
+    {
+      "group": "rabbitmq",
+      "path": "rabbitmq-lab/downloads/erlang-base_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+      "algorithm": "sha256",
+      "digest": "4e7549befce957e9f52de97f32263eb74c12e7a782f3eb4c0f9099c416b6f355"
+    },
+    {
+      "group": "rabbitmq",
+      "path": "rabbitmq-lab/downloads/erlang-crypto_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+      "algorithm": "sha256",
+      "digest": "73f0da9331a72320f89be3f16925e071c98272504212f6482f00ae698f47d585"
+    },
+    {
+      "group": "rabbitmq",
+      "path": "rabbitmq-lab/downloads/erlang-eldap_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+      "algorithm": "sha256",
+      "digest": "8f8d79e9247fdca2114823a7d7755d4d638f01e60e78f35b71fba44706467092"
+    },
+    {
+      "group": "rabbitmq",
+      "path": "rabbitmq-lab/downloads/erlang-inets_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+      "algorithm": "sha256",
+      "digest": "3ca8773d140a0a96f64acf7c3dc1efe2682018d414f4dd1211c13ffa13a1e9bb"
+    },
+    {
+      "group": "rabbitmq",
+      "path": "rabbitmq-lab/downloads/erlang-mnesia_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+      "algorithm": "sha256",
+      "digest": "2e8b9b899572604e6c442ef7f10bdd6b0d1f9a57d004fe94e73b9783c558b310"
+    },
+    {
+      "group": "rabbitmq",
+      "path": "rabbitmq-lab/downloads/erlang-os-mon_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+      "algorithm": "sha256",
+      "digest": "bcce9405a2740a51b51e656a20879d63d125bf263c466479c2a89c27a8571996"
+    },
+    {
+      "group": "rabbitmq",
+      "path": "rabbitmq-lab/downloads/erlang-parsetools_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+      "algorithm": "sha256",
+      "digest": "7748a4591e27d9c3ebdcc1c150e4ff21bcd7b7b31a9d49e57b48dea8caa18f16"
+    },
+    {
+      "group": "rabbitmq",
+      "path": "rabbitmq-lab/downloads/erlang-public-key_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+      "algorithm": "sha256",
+      "digest": "8ff4c8d6f391e93318701cc5d952cbebf5bedc1bcbd5e2608231784f7a067e45"
+    },
+    {
+      "group": "rabbitmq",
+      "path": "rabbitmq-lab/downloads/erlang-runtime-tools_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+      "algorithm": "sha256",
+      "digest": "d2e9a9d1afab50e132b6eba0f6ae806cfedf8d220759747ccdb9df303e69cb23"
+    },
+    {
+      "group": "rabbitmq",
+      "path": "rabbitmq-lab/downloads/erlang-snmp_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+      "algorithm": "sha256",
+      "digest": "55da011febee6766286125157859cac64384864f0adf6a95b13f2339921aabcc"
+    },
+    {
+      "group": "rabbitmq",
+      "path": "rabbitmq-lab/downloads/erlang-ssl_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+      "algorithm": "sha256",
+      "digest": "46e2157451987d62eea85dfca2190ea7054bef7861123c34b921aac06ca19fbb"
+    },
+    {
+      "group": "rabbitmq",
+      "path": "rabbitmq-lab/downloads/erlang-syntax-tools_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+      "algorithm": "sha256",
+      "digest": "9911e92239bf1b0ff77e1b39a07f2e57ee7cd716fc5d9024c196d6c7c72ed339"
+    },
+    {
+      "group": "rabbitmq",
+      "path": "rabbitmq-lab/downloads/erlang-tools_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+      "algorithm": "sha256",
+      "digest": "115645a446bd6e7531d0e6e156a96bb8860c1a8bfa5d79a488327321b71d6c14"
+    },
+    {
+      "group": "rabbitmq",
+      "path": "rabbitmq-lab/downloads/erlang-xmerl_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+      "algorithm": "sha256",
+      "digest": "cac70cd8eda4c46ef4440709399c7a6ffab843026867fad0299a75ce2239613d"
+    },
+    {
+      "group": "rabbitmq",
+      "path": "rabbitmq-lab/downloads/pika-1.5.2-py3-none-any.whl",
+      "algorithm": "sha256",
+      "digest": "5957406437e5d8d25ff4d214b155bbb2d619e8ba203becbd3f1a842226f4d6d0"
+    },
+    {
+      "group": "rabbitmq",
+      "path": "rabbitmq-lab/downloads/rabbitmq-server-generic-unix-4.4.2.tar.xz",
+      "algorithm": "sha256",
+      "digest": "0760d7f6e6701efce0cd2dd54a74eb17676b82934247b46cf674137c98d99280"
+    },
+    {
+      "group": "seaweedfs",
+      "path": "seaweedfs-lab/downloads/linux_amd64.tar.gz",
+      "algorithm": "sha256",
+      "digest": "6d4d63ecde9772b34aea4a23d159179dab050ad5d0163d2718d619c88728d8ab"
+    },
+    {
+      "group": "seaweedfs",
+      "path": "seaweedfs-lab/downloads/python/boto3-1.45.9-py3-none-any.whl",
+      "algorithm": "sha256",
+      "digest": "e812ebc9814cf9c651d0af598aca8e0ea391a1f6318e798e7deb37d895b8f25a"
+    },
+    {
+      "group": "seaweedfs",
+      "path": "seaweedfs-lab/downloads/python/botocore-1.45.9-py3-none-any.whl",
+      "algorithm": "sha256",
+      "digest": "dba4c1df6fc3ee5e4f718332628146c87f1897877ddfcb733a9de0670ece6973"
+    },
+    {
+      "group": "seaweedfs",
+      "path": "seaweedfs-lab/downloads/python/jmespath-1.1.0-py3-none-any.whl",
+      "algorithm": "sha256",
+      "digest": "a5663118de4908c91729bea0acadca56526eb2698e83de10cd116ae0f4e97c64"
+    },
+    {
+      "group": "seaweedfs",
+      "path": "seaweedfs-lab/downloads/python/python_dateutil-4.0.0-py3-none-any.whl",
+      "algorithm": "sha256",
+      "digest": "a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c"
+    },
+    {
+      "group": "seaweedfs",
+      "path": "seaweedfs-lab/downloads/python/s3transfer-0.19.5-py3-none-any.whl",
+      "algorithm": "sha256",
+      "digest": "0b4f8516a5dda809eba31d0838da0222a267363f9d7666fb7f8e03aeed69790f"
+    },
+    {
+      "group": "seaweedfs",
+      "path": "seaweedfs-lab/downloads/python/tzdata-2026.6-py2.py3-none-any.whl",
+      "algorithm": "sha256",
+      "digest": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec"
+    },
+    {
+      "group": "seaweedfs",
+      "path": "seaweedfs-lab/downloads/python/urllib3-2.8.1-py3-none-any.whl",
+      "algorithm": "sha256",
+      "digest": "12e17a1ecf5a4b92c85b50e43c624b039033bf0ffadb98f77cd8e53fa57b0435"
+    },
+    {
+      "group": "ocr-oci",
+      "path": "ocr-oci-lab/downloads/busybox-static_1.37.0-6+b9_amd64.deb",
+      "algorithm": "sha256",
+      "digest": "598a3fd92bdafc34cd81196b2952ad36e910e47a4ecf162f8ce5e8e262598e53"
+    },
+    {
+      "group": "ocr-oci",
+      "path": "ocr-oci-lab/downloads/runc_1.1.15+ds1-2+deb13u1_amd64.deb",
+      "algorithm": "sha256",
+      "digest": "011a9400344c6412f8fbb9184c03fd7051faa45612de0d9cfc907ec8a1a20005"
+    },
+    {
+      "group": "ocr-oci",
+      "path": "ocr-oci-lab/downloads/tesseract-ocr-chi-sim_4.1.0-2_all.deb",
+      "algorithm": "sha256",
+      "digest": "035f20a3e317343c1b88f6db546225eda9b5857078729c009662e0b3e0fb5d57"
+    }
+  ]
+}

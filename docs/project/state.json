@@ -2,14 +2,53 @@
   "schema_version": 1,
   "updated_date": "2026-12-30",
   "repository": "ioannes78/intelligent-oa",
-  "baseline": {"ref":"stage02c-baseline","commit":"231b1ed524340dbe76ea2c6ba47f459bafca3ce3","tree":"8088f0e290892e65f3f48829a74da821c2030b39","main_commit":"fb578316fe2be8b54bc372aec07e06beb9cbc729"},
-  "design_baselines":["OA-DESIGN-BL-V1.0","OA-DD-BL-V1.0"],
-  "stage02c":"CLOSED-CONDITIONAL",
-  "stage03":"CONDITIONAL-ENTRY-NOT-STARTED",
-  "stage03_plan":"PENDING-REVIEW",
-  "task":"XAI-01",
-  "gates":{"G1":"BLOCKED","G2":"PENDING","C-OCI-01":"BLOCKED"},
-  "historical_evidence":{"AG":"26/26 PASS-LIMITED","skeleton":"18/18 PASS","storage":"19/19 PASS","compose":"PASS-STATIC-ONLY","full_compose":"NOT-RUN"},
-  "next":"恢复冻结设计原文和原工作包映射，审核 Stage 03 方案；核验环境差异与 G1/G2，不启动正式编码",
-  "authorization":"仅跨 AI 工程准备，未授权正式业务编码、付费 CI、生产部署"
+  "baseline": {
+    "ref": "stage02c-baseline",
+    "commit": "231b1ed524340dbe76ea2c6ba47f459bafca3ce3",
+    "tree": "8088f0e290892e65f3f48829a74da821c2030b39",
+    "main_commit": "fb578316fe2be8b54bc372aec07e06beb9cbc729"
+  },
+  "design_baselines": [
+    "OA-DESIGN-BL-V1.0",
+    "OA-DD-BL-V1.0"
+  ],
+  "stage02c": "CLOSED-CONDITIONAL",
+  "stage03": "CONDITIONAL-ENTRY-NOT-STARTED",
+  "stage03_plan": "PENDING-REVIEW",
+  "task": "XAI-02—05",
+  "gates": {
+    "G1": "PENDING-REVIEW",
+    "G2": "PASS-LIMITED",
+    "C-OCI-01": "BLOCKED"
+  },
+  "historical_evidence": {
+    "AG": "26/26 PASS-LIMITED",
+    "skeleton": "18/18 PASS",
+    "storage": "19/19 PASS",
+    "compose": "PASS-STATIC-ONLY",
+    "full_compose": "NOT-RUN"
+  },
+  "next": "复核并审批Stage03方案及原03-A精确映射；在授权宿主按需恢复实际组件，保留C-OCI-01及真实模型/生产门禁；外部AI受权后首次接手核验。",
+  "authorization": "XAI-01—05工程管理与合成环境恢复验证；未授权正式业务编码、付费CI、生产部署",
+  "knowledge_recovery": {
+    "frozen_documents": 20,
+    "freeze_registers": 2,
+    "supplementary_pages": 10,
+    "prototype_assets": 3,
+    "source_manifest": "docs/baseline/source-manifest.json",
+    "requirements": 144,
+    "work_packages": 21,
+    "status": "PASS"
+  },
+  "environment_recovery": {
+    "verified_artifacts": 35,
+    "offline_build": "PASS",
+    "smoke": "PASS-LIMITED",
+    "full_service_runtime": "NOT-RUN",
+    "portable_cache_delivery": "PENDING"
+  },
+  "cross_ai": {
+    "independent_local_checkout": "PASS",
+    "external_ai_client": "NOT-RUN"
+  }
 }

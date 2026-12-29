@@ -1,8 +1,7 @@
-# 最新交接入口 V1.0
-- 仓库：ioannes78/intelligent-oa（私有）。
-- 固定 V8：231b1ed524340dbe76ea2c6ba47f459bafca3ce3，tree 8088f0e290892e65f3f48829a74da821c2030b39；main 原始 HEAD fb578316fe2be8b54bc372aec07e06beb9cbc729。
-- 本次工程准备使用独立分支 cross-ai-handover-v1；实际 HEAD 由 Git 读取，不能用本文猜测。stage03-foundation 尚未创建。不得从 main 开发。
-- 请先读 AGENTS.md、本目录 status/state、SECURITY_RULES.md、OPEN_ISSUES.md、WORKFLOW.md、../baseline/INDEX.md、../stage03/work-plan-v1.0.md；再按 V8 证据复核环境。
-- 先运行 `python3 scripts/handoff/handoff.py check`、`python3 scripts/handoff/handoff.py environment`、`python3 scripts/handoff/handoff.py snapshot`（要求 Python3、Git；只读，输出 stdout）。报告不上传、不执行任何安装或网络请求。
-- 下一步：恢复两级设计原文/工作包/需求映射，审核 Stage 03 方案，确认授权，再按 G1/G2 准入；不要在本次交接任务名义下正式业务编码。
-- 当前分支仅包含独立工程准备增量；切换 AI 时明确传入该分支与实际固定 HEAD。后续正式开发分支须经批准从包含本增量的确认提交建立；不得直接合并至 main。
+# 最新跨 AI 交接入口 V1.1
+- 私库 ioannes78/intelligent-oa；交接分支 cross-ai-handover-v1，实际 HEAD 由 Git 或远端读取，不能用本文猜测；原 V8 231b1ed524340dbe76ea2c6ba47f459bafca3ce3 固定不变；main fb578316fe2be8b54bc372aec07e06beb9cbc729 未改。
+- 原设计现已完整归档 [索引](../baseline/INDEX.md)。20份冻结正文、2份冻结记录、3原型及10补充方案；设计引用权限/读取口径以原版为准。先读 AGENTS.md、PROJECT_STATUS/state、SECURITY_RULES、OPEN_ISSUES、WORKFLOW，核验原文。
+- 运行 python3 scripts/handoff/handoff.py check、environment、snapshot（本地只读），再运行 python3 scripts/recovery/check_baselines.py。新环境按 ENVIRONMENT.md 进行离线核验及恢复；需要原制品与缓存，未授权不得下载或外发。
+- 本轮已在新的本地工作副本恢复实际Git对象与196原文件，35份制品全部匹配；Java/Vue/Python离线构建与合成HTTP/Worker冒烟通过。完整生产依赖锁/SBOM、完整服务运行与容器未本轮通过。严禁将历史PoC与恢复检查当产品验收。
+- 下一步：审批Stage03方案和03-A原工作包的精确实施映射；当前不启动正式业务编码。未创建 stage03-foundation。将来经授权从含本报告的固定提交建开发分支，禁止从main开发、覆盖V8或自动合并。
+- 真实外部AI需由用户授权私库及数据范围后，执行上述只读检查。无须分享密码/Token；该步尚未实际运行。

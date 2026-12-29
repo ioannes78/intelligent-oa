@@ -1,12 +1,12 @@
-# 遗留及阻断台账
-| 编号 | 状态 | 事项 | 关闭条件 |
-|---|---|---|---|
-| XAI-DOC-01 | BLOCKED | 原 OA-DESIGN-BL-V1.0 五份原件未找到 | 恢复原件/可核验导出，逐项核验并登记来源与摘要 |
-| XAI-DOC-02 | BLOCKED | DEL-01—15 原文及修订未完整找到 | 原件与审核对应、原文归档，不补造 |
-| XAI-DOC-03 | BLOCKED | 144 原需求/14 验收/21 包及映射缺原始明细 | 按准确编号、优先级与原验收映射恢复 |
-| XAI-ENV-01 | PENDING | 当前/未来宿主差异；全栈可重复恢复尚未验证 | 官方制品/摘要/授权、实际构建及最小集成 smoke |
-| XAI-REVIEW-01 | PENDING | Stage 03 工作方案待审核；G1/G2 未通过 | 负责人确认及真实证据 |
-| C-OCI-01 | BLOCKED | rootless runc 缺 cgroup，完整 Compose 未实测 | 授权宿主实际验收、证据、负责人确认，生产发布前关闭 |
-| XAI-TAG-01 | PENDING | V8 正式 Git Tag 未建 | 由授权 Git 工具建立并核验指向，不用 Release 替代 |
-| XAI-CROSS-01 | NOT-RUN | 外部 AI 实际接手验证未做 | 在获准客户端读取交接、核验 SHA 与执行只读工具；不得自动外发 |
-原 OI-01—10、PRE-01—12 保留，未取得完整原文不擅自关闭或重编号。XAI 编号仅本管理增量。
+# 遗留及阻断台账（2026-12-30）
+| 编号 | 状态 | 事项 / 关闭条件 |
+|---|---|---|
+| XAI-DOC-01 | CLOSED | 原5份BL原件、冻结报告已恢复，登记修订与块数匹配 |
+| XAI-DOC-02 | CLOSED | DEL-01—15及3份HTML原型、冻结登记已归档，摘要通过 |
+| XAI-DOC-03 | CLOSED | 144需求/144工程/144 DEL-14/21工作包/14 AT/8 CF/12 ADR/18 TDR/12 POC集合检查通过 |
+| XAI-ENV-01 | PASS-LIMITED | 当前宿主离线恢复、构建、冒烟通过；新宿主需取得授权制品/缓存、完整服务实测、正式锁/SBOM与安全评审 |
+| XAI-REVIEW-01 | PENDING | Stage03方案待负责人批准；首批实际映射须确认 |
+| C-OCI-01 | BLOCKED | OCI缺cgroup，完整Compose未实测；授权宿主实际验收、证据、负责人确认，生产发布前关闭 |
+| XAI-TAG-01 | PENDING | V8正式Git Tag未建；授权Git工具补建，不用Release替代 |
+| XAI-CROSS-01 | NOT-RUN | 真实外部AI客户端接手验证：需负责人授权私库访问和数据范围，再运行只读工具；本轮不调用其他AI |
+原 OI-01—10、PRE-01—12 保留，已恢复原设计但不擅自关闭其他遗留。XAI编号仅管理增量。
