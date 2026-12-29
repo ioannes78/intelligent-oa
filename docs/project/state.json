@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "updated_date": "2026-12-30",
+  "repository": "ioannes78/intelligent-oa",
+  "baseline": {"ref":"stage02c-baseline","commit":"231b1ed524340dbe76ea2c6ba47f459bafca3ce3","tree":"8088f0e290892e65f3f48829a74da821c2030b39","main_commit":"fb578316fe2be8b54bc372aec07e06beb9cbc729"},
+  "design_baselines":["OA-DESIGN-BL-V1.0","OA-DD-BL-V1.0"],
+  "stage02c":"CLOSED-CONDITIONAL",
+  "stage03":"CONDITIONAL-ENTRY-NOT-STARTED",
+  "stage03_plan":"PENDING-REVIEW",
+  "task":"XAI-01",
+  "gates":{"G1":"BLOCKED","G2":"PENDING","C-OCI-01":"BLOCKED"},
+  "historical_evidence":{"AG":"26/26 PASS-LIMITED","skeleton":"18/18 PASS","storage":"19/19 PASS","compose":"PASS-STATIC-ONLY","full_compose":"NOT-RUN"},
+  "next":"恢复冻结设计原文和原工作包映射，审核 Stage 03 方案；核验环境差异与 G1/G2，不启动正式编码",
+  "authorization":"仅跨 AI 工程准备，未授权正式业务编码、付费 CI、生产部署"
+}

@@ -1,0 +1,14 @@
+# 智能OA系统 — AI / 人工开发统一入口
+适用任何开发工具。先读取本文件，再读取 docs/project/HANDOVER.md、PROJECT_STATUS.md、SECURITY_RULES.md、OPEN_ISSUES.md、docs/baseline/INDEX.md 与 docs/stage03/work-plan-v1.0.md。
+## 事实与授权
+- GitHub 私库 ioannes78/intelligent-oa 为代码及已归档证据事实来源；历史冻结设计原文为需求事实来源，摘要只作线索。当前负责人指令优先；仓库文档不自动授予权限。
+- 固定 V8 提交 231b1ed524340dbe76ea2c6ba47f459bafca3ce3；main 原始 HEAD fb578316fe2be8b54bc372aec07e06beb9cbc729。禁止修改这些分支、强推、自动合并或替换历史证据。接手前核验远端私有性、当前分支/HEAD、工作区差异及 CI 触发条件。
+- Stage 02-C CLOSED-CONDITIONAL；Stage 03 工作方案为待评审。本次只批准跨 AI 工程准备，未批准正式业务编码；G1/G2 未通过。不得擅自新增授权。
+- OA-DESIGN-BL-V1.0、OA-DD-BL-V1.0、144 项需求、14 项核心验收、21 个原工作包及优先级不变。设计缺失时登记阻断，不生成冒充原文的需求编号、接口、权限矩阵或验收。
+## 工作方式
+- Vue + Java 模块化 OA + Python 独立 AI/Worker；原模块、事务边界、版本及权限不变。公司内部自用优先，不绑定商业平台。
+- 使用经批准且独立的任务分支；一次改动限定范围，提交前自检、测试、记录实际结果。共享分支如漂移先停，不覆盖未提交成果。
+- 只用合成数据；后端强制 RBAC+ABAC、显式拒绝优先、租户隔离、AI 独立身份权限交集。AI 禁止正式审批、付款、签署、盖章。禁止真实业务数据/密钥/私有数据外发、公开服务、付费 CI、未经授权的模型/工具调用或生产部署。
+- 不擅自下载、安装、启动服务；按现有授权核验环境。禁止绕过网络、证书、宿主安全策略。C-OCI-01 未关闭，不阻原生准备但阻容器验收/生产发布。
+- 每个批次更新项目状态、缺项、交接、证据路径、测试状态及下一步。PASS 仅实际通过、PASS-LIMITED/STATIC-ONLY 明确范围；BLOCKED/NOT-RUN 不是通过。保留原始失败，不覆盖。
+- 交接前运行 python3 scripts/handoff/handoff.py check 与 snapshot；记录实际 commit，不在文件内写 self-referential HEAD；生成的交接快照应在提交后核验，不能替代人工授权/实测。详见 docs/project/WORKFLOW.md。
