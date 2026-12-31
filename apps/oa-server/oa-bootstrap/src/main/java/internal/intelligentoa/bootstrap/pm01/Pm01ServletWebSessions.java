@@ -84,9 +84,19 @@ final class Pm01ServletWebSessions implements Pm01WebSessionHttp.BrowserSessions
     }
 
     @Override public synchronized boolean logoutLocal(HttpServletRequest request, String marker, String postedCsrf) {
+        return endSession(request, marker, postedCsrf, false);
+    }
+
+    synchronized boolean logoutForProvider(HttpServletRequest request, String marker, String postedCsrf) {
+        return endSession(request, marker, postedCsrf, true);
+    }
+
+    // Called only under the shared Servlet session lock. No IdP or database calls.
+    private boolean endSession(HttpServletRequest request, String marker, String postedCsrf, boolean requireFresh) {
         var servletSession = viaCookie(request);
         var entry = read(servletSession);
-        if (entry == null || !entry.session().marker().equals(marker) || !matchesCsrf(entry, postedCsrf)) return false;
+        if (entry == null || (requireFresh && !fresh(entry)) || !entry.session().marker().equals(marker)
+                || !matchesCsrf(entry, postedCsrf)) return false;
         try {
             // No token use, call to IdP or write to OA. Remove first so errors never leave this adapter authenticated.
             servletSession.removeAttribute(KEY);

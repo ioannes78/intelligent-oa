@@ -49,12 +49,57 @@ final class Pm01BrowserRuntimeTest {
             context.getBeanFactory().registerSingleton("pm01Authentication", new Pm01Authentication(t -> fail("no outbound request"),
                     ISSUER, "synthetic-audience", "synthetic-human"));
             context.getBeanFactory().registerSingleton("pm01Operations", new EmptyOperations());
-            context.register(Pm01BrowserRuntime.class, Pm01BrowserController.class);
+            context.register(Pm01BrowserRuntime.class, Pm01BrowserController.class, Pm01ProviderLogoutController.class);
             context.refresh();
-            assertNotNull(context.getBean(Pm01BrowserController.class));
+            var local = context.getBean(Pm01BrowserController.class);
+            assertNotNull(local);
+            assertTrue(context.getBeansOfType(Pm01ProviderLogoutController.class).isEmpty());
+            assertTrue(context.getBeansOfType(Pm01LogoutTransactions.class).isEmpty());
+            var mvc = MockMvcBuilders.standaloneSetup(local).build();
+            assertEquals(404, mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                    .post(Pm01ProviderLogoutController.START)).andReturn().getResponse().getStatus());
+            assertEquals(404, mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                    .get(Pm01ProviderLogoutController.RETURN)).andReturn().getResponse().getStatus());
             var registration = context.getBean("pm01BrowserLoginFilter", org.springframework.boot.web.servlet.FilterRegistrationBean.class);
             assertEquals(Set.of(Pm01BrowserRuntime.LOGIN, Pm01BrowserRuntime.CALLBACK), Set.copyOf(registration.getUrlPatterns()));
         }
+    }
+
+    @Test void providerLogoutNeedsBothOptInsAndRejectsUnsafeRequestLogging() throws Exception {
+        try (var off = new AnnotationConfigApplicationContext()) {
+            off.getEnvironment().getPropertySources().addFirst(new MapPropertySource("synthetic", Map.of(
+                    "oa.pm01.web.provider-logout.enabled", "true")));
+            off.register(Pm01BrowserRuntime.class, Pm01ProviderLogoutController.class);
+            off.refresh();
+            assertTrue(off.getBeansOfType(Pm01ProviderLogoutController.class).isEmpty());
+            assertTrue(off.getBeansOfType(Pm01LogoutTransactions.class).isEmpty());
+        }
+        for (var log : Set.of("server.tomcat.accesslog.enabled", "spring.mvc.log-request-details")) {
+            try (var context = providerContext(env().withProperty(log, "true"))) {
+                assertThrows(BeansException.class, context::refresh);
+            }
+        }
+        try (var context = providerContext(env())) {
+            context.refresh();
+            var mvc = MockMvcBuilders.standaloneSetup(context.getBean(Pm01ProviderLogoutController.class)).build();
+            assertNotNull(context.getBean(Pm01LogoutTransactions.class));
+            assertEquals(403, mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                    .post(Pm01ProviderLogoutController.START)).andReturn().getResponse().getStatus());
+            assertEquals(400, mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                    .get(Pm01ProviderLogoutController.RETURN)).andReturn().getResponse().getStatus());
+        }
+    }
+
+    private static AnnotationConfigApplicationContext providerContext(MockEnvironment setup) throws Exception {
+        var context = new AnnotationConfigApplicationContext();
+        setup.withProperty("oa.pm01.web.enabled", "true").withProperty("oa.pm01.web.provider-logout.enabled", "true");
+        context.getEnvironment().getPropertySources().addFirst(setup.getPropertySources().get("mockProperties"));
+        context.getBeanFactory().registerSingleton("pm01Settings", signed());
+        context.getBeanFactory().registerSingleton("pm01Authentication", new Pm01Authentication(t -> fail("no outbound request"),
+                ISSUER, "synthetic-audience", "synthetic-human"));
+        context.getBeanFactory().registerSingleton("pm01Operations", new EmptyOperations());
+        context.register(Pm01BrowserRuntime.class, Pm01BrowserController.class, Pm01ProviderLogoutController.class);
+        return context;
     }
 
     @Test void strictCookieAndDirectHttpsConditionsAreRequired() throws Exception {

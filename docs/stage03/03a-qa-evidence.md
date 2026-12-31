@@ -4,6 +4,11 @@
 
 - **真实数据库切片**：[PostgreSQL 批次 44/44](03a-db-verification-result.md) 已通过主库 V001–V016、目录库 V001–V005 及所列 SQL 断言；以下带 FIXTURE 的 SQL 验证器已实跑；[JDBC 单独批次](03a-jdbc-verification-result.md) 的双连接围栏和 Hikari 复用另已通过 3/3。此切片不是对任何一行的完整产品验收。
 - **真实身份 API 切片**：[OA、Keycloak、PostgreSQL 回环 8/8](03a-pm01-native-api-result.md)，覆盖 IAM-01/03、ORG-01、SEC-03/04 的 Bearer 认证、选岗、跨租户拒绝、TLS、IdP 会话撤销和审计持久化；未验证浏览器、Cookie、MFA、重置、完整多租户应用或正式权限。
+- **真实回调与同源会话切片**：[受控 HTTP 客户端 7/7](03a-pm01-native-servlet-result.md)补充 IAM-01/03 和 SEC-03/06，实际验证 SDK 回调、Cookie 响应属性、CSRF、选岗和本地退出；不是 Chrome、MFA、重置或跨系统注销验收。
+- **原生身份生命周期切片**：[合成 MFA、IdP 撤销和管理员辅助恢复](03a-pm01-native-lifecycle-result.md)补充 IAM-01；单会话撤销另行定向复测 3/3，原批失败保留；未做自助恢复、OA 发起的完整退出或浏览器验收。
+- **原生用户退出切片**：[用户在 Keycloak 确认后 OA 拒绝原会话 6/6](03a-pm01-native-user-logout-result.md)补充 IAM-01；[IdP 固定退出返回 5/5](03a-pm01-native-logout-return-result.md)另证签发方的回跳地址和状态，不代表 OA 发起/接收退出，也不是 Chrome 证据。
+- **OA 发起退出离线切片**：[默认关闭候选 6/6 组](03a-pm01-oa-logout-offline-result.md)补充 IAM-01，覆盖中断和迟到回跳；不作真浏览器或正式通过。
+- **OA 发起退出实测切片**：[三方回环 8/8 组](03a-pm01-native-oa-logout-result.md)补充 IAM-01，覆盖真实往返、隔离与迟到 OA 回跳；无 Chrome、无正式验收。
 - **OFFLINE**：已运行的合成单元、代理或 Mock 测试。**STATIC**：仅检查契约、配置或源码。**HISTORICAL**：已有真实组件隔离冒烟，不是现版本端到端验收。**FIXTURE**：验证器入口，执行状态按上方实测记录区分。冒烟、编译和测试跳过都不能替代产品 QA。
 - Java 链接指向离线构建中的用例，最近一次[合并离线构建](03a-local-implementation.md) 为 456 通过、3 个真库测试按配置跳过；同 3 项另在独立回环批实测通过。历史原始日志和敏感输入保留于 Git 外，不作为仓库附件。以下链接是定位入口，其他支撑证据见 [实施记录](03a-local-implementation.md)；一项测试可支撑多行，但不重复计为验收。
 

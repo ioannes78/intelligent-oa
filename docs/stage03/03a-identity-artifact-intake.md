@@ -30,6 +30,10 @@ Chrome for Testing 官方 Stable `159.0.8154.112`、Linux x64、revision `173986
 - **链接 `PASS-LIMITED`**：Chrome ZIP 摘要复核一致。加载器以干净进程环境和显式 `--library-path` 对 Chrome 主 ELF 和归档内四个伴随 `.so` 分别执行 `--list`，5/5 成功；五个 SONAME 均解析到私有库目录。未调用浏览器主程序，不覆盖 `dlopen` 或渲染。包清单、验签元数据和链接日志留在 Git 外 `chrome-bookworm-libs.awdZJi/`，包清单 SHA‑256 为 `6ebc9c598e30a10dd119652718847a782fe6138a2b2dc272c3ab85b0058aad9d`。
 - **浏览器运行 `NOT-RUN`**：宿主 `user.max_user_namespaces=0`；本机 `unshare --user /usr/bin/true` 实际返回 `Operation not permitted`，进程 `NoNewPrivs=1`。本环境未具备经验证可用的 Chrome 沙箱，不尝试禁用沙箱、setuid 改造或修改宿主策略。端到端需获准且支持 Chrome 正常沙箱的运行环境；工作区本地非浏览器联调不由该缺口一并阻断。
 
+## 沙箱证据的离线预检
+
+[Chrome 沙箱预检器](../../scripts/dev/stage03a-chrome-sandbox-preflight.py)只审脱敏观察，不读取当前宿主配置或执行程序。用 `--baseline` 查看以上已记录的 `BLOCKED`，不是一次新的宿主探测；`--template` 输出未填模板。换到获准并支持正常沙箱的目标后，可将该目标的脱敏 JSON 用 `--observations` 从 stdin 送入。字段一致且齐全也只表示可供人工复核，不替代实测、审批、浏览器就绪或产品验收。不要把旧宿主的观察混入新目标。退出码 `3`、`4`、`5` 分别是 `NOT-RUN`、`BLOCKED`、`INCOMPLETE`；`0` 只表示模板已输出或材料可供人审，请同时看输出状态。
+
 ## 验收先后
 
 1. 官方来源与固定版本：Maven Central 的 Spring Boot 4.0.10 / Spring Security 7.0.9 当前依赖闭包；Chrome for Testing 官方稳定版元数据及精确 Linux x64 平台归档，只下完整测试浏览器，不下额外驱动或自动化工具。

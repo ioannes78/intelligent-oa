@@ -56,17 +56,25 @@ final class Pm01WebSessionHttp {
     ResponseEntity<?> logout(HttpServletRequest request) {
         var ids = Pm01Controller.ids(request);
         try {
-            entry(request, true, LOGOUT_PATH);
-            Pm01Controller.validateProfileRequest(request); // POST but no body or query.
-            String marker = marker(request);
-            String csrf = csrf(request, true, marker);
-            if (!sessions.logoutLocal(request, marker, csrf)) throw new Failure(ACCESS_DENIED);
+            var proof = logoutProof(request, LOGOUT_PATH);
+            if (!sessions.logoutLocal(request, proof.marker(), proof.csrf())) throw new Failure(ACCESS_DENIED);
             return ResponseEntity.noContent().header(HttpHeaders.CACHE_CONTROL, "no-store").build();
         } catch (Failure failure) {
             return rejection(ids, failure.code());
         } catch (RuntimeException ignored) {
             return rejection(ids, DEPENDENCY_UNAVAILABLE);
         }
+    }
+
+    LogoutProof logoutProof(HttpServletRequest request, String path) {
+        entry(request, true, path);
+        Pm01Controller.validateProfileRequest(request); // POST but no body or query.
+        String marker = marker(request);
+        return new LogoutProof(marker, csrf(request, true, marker));
+    }
+
+    record LogoutProof(String marker, String csrf) {
+        @Override public String toString() { return "PM-01 logout proof (protected)"; }
     }
 
     private ResponseEntity<?> handle(HttpServletRequest request, boolean write) {

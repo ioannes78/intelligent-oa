@@ -381,8 +381,19 @@ AT-01（直接）、AT-10（部分）、AT-03/AT-13（支撑）均不提前销�
 - [事务组合](../../apps/oa-server/oa-organization/src/test/java/internal/intelligentoa/organization/JdbcOrgReadTransactionTest.java#L63-L102)复核同公司续页逐次验权、异租户同标识/epoch 仍无法复用游标、有效会话撤权后旧游标拒绝；后两项均未准备或执行投影 SQL。[MVC 回归](../../apps/oa-server/oa-bootstrap/src/test/java/internal/intelligentoa/bootstrap/pm01/DirectoryOrgReadControllerTest.java#L123-L129)拒绝客户端自报公司/租户且不调用读端口。七个定向类共 58 项通过；未改生产代码、ACL、默认开关，不代表正式授权或真库验收。
 - 合并复跑：19/19 个 Maven 工程、Java 456 项（3 项独立真库本轮跳过）、Vue 类型和打包、前端 53/53。静态回归首次发现把已通过的 Bearer 切片误记入完整联调字段；台账已分栏保存，完整联调仍 `NOT-RUN`。
 
+## PM‑01：真实 SDK/Servlet 回调
+
+- [本机 HTTPS 回调 7/7 组通过](03a-pm01-native-servlet-result.md)：从 OA 发起，Keycloak 回调由 Spring SDK 实际接收；验证 Cookie 响应、会话轮换和失败回调、CSRF、选岗独立读回、审计及本地退出。应用源码和默认开关未改。完整浏览器及跨系统退出另验。
+- 本批离线复跑 Maven 19/19、Java 456 项通过（3 项独立真库跳过）、Vue 类型与打包、前端 53/53。
+
+## 终验前离线预检
+
+- [Chrome 沙箱证据预检](03a-identity-artifact-intake.md#沙箱证据的离线预检)：原宿主记录 `BLOCKED`，对新目标只做严格脱敏证据复核，不运行浏览器、不调整宿主。
+- [PM‑01 自助恢复证据预检](03a-pm01-self-service-recovery-plan.md#离线证据预检)：分开未运行、缺项、已有失败和可送审结果；仅接收固定脱敏字段，不启动邮件或验证审批真实性。
+- [PM‑04 签核预检](03a-pm04-signoff-packet.md#依赖与证据交接)：锁定同公司 `org.read`、检查角色别名冲突及私有记录缺项；只提示能否人工复核，不打开业务入口。
+
 ## 下一批
 
-1. **身份：** 验证 SDK/Servlet 真实回调及服务端会话；正常 Chrome 沙箱就绪后再验真实浏览器 Cookie、MFA、重置与同源退出。无需为此重跑已通过的三方 Bearer API 或独立 SQL/JDBC 批次。
-2. **业务：** 先准备 PM‑04 `org.read` 的同公司正例、跨租户拒绝与撤权后旧游标失效；正式组织来源、独立权限批准人和最小数据库角色签核前保持关闭。PM‑07、PM‑55 同步准备接线，仍不得以合成批准、迁移所有者权限或审计记录替代正式权威来源。
+1. **身份：** [生命周期记录](03a-pm01-native-lifecycle-result.md)已实测合成 MFA、IdP 撤销后 OA 拒绝与管理员辅助恢复。重置后单会话撤销定向复测 3/3，[用户在 Keycloak 确认退出、OA 拒绝原会话](03a-pm01-native-user-logout-result.md)实测 6/6，[固定退出返回](03a-pm01-native-logout-return-result.md)5/5。[OA 发起退出候选](03a-pm01-oa-logout-offline-result.md)离线 6/6 组通过，默认关闭，[三方实测](03a-pm01-native-oa-logout-result.md)受控 HTTP 8/8；真实浏览器和迟到 IdP 确认未验。待核准[自助恢复隔离试验](03a-pm01-self-service-recovery-plan.md)并完成浏览器全流程；无需重跑 Bearer、原生回调或 SQL/JDBC 已通过部分。
+2. **业务：** PM‑04 [正式签核空表](03a-pm04-signoff-packet.md)已出，实际签核和运行验收仍待权威来源及独立角色。先准备 PM‑04 `org.read` 的同公司正例、跨租户拒绝与撤权后旧游标失效；正式组织来源、独立权限批准人和最小数据库角色签核前保持关闭。[PM‑07 决定、PM‑55 查询及导出签核单](03a-pm07-pm55-signoff-packet.md)已可并行送审，分别签核；仍不得以合成批准、迁移所有者权限或审计记录替代正式权威来源。
 3. 按[两批验收清单](03a-final-acceptance.md)回填[原 22 项 QA](03a-qa-evidence.md)；缺证据仍为 `NOT-RUN`。浏览器与容器门禁分别核验，不阻塞第一步。

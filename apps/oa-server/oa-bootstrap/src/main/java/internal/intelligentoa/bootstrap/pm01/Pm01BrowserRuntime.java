@@ -44,6 +44,15 @@ class Pm01BrowserRuntime {
     }
 
     @Bean
+    @ConditionalOnProperty(name = "oa.pm01.web.provider-logout.enabled", havingValue = "true")
+    Pm01LogoutTransactions pm01LogoutTransactions(Environment env) {
+        // The provider return contains transient state. Disallow built-in access/request-detail logging here.
+        if (!"false".equalsIgnoreCase(env.getProperty("server.tomcat.accesslog.enabled", "false"))
+                || !"false".equalsIgnoreCase(env.getProperty("spring.mvc.log-request-details", "false"))) throw invalid();
+        return new Pm01LogoutTransactions(Clock.systemUTC());
+    }
+
+    @Bean
     Pm01BrowserLoginSdk pm01BrowserLoginSdk() {
         return (issuer, origin, human, attachment) -> Pm01SpringOidcLogin.configure(issuer, origin, human, attachment::attach);
     }

@@ -5,7 +5,7 @@
 - 接手先读[交接记录](docs/project/HANDOVER.md)、[当前状态](docs/project/PROJECT_STATUS.md)和[环境说明](docs/project/ENVIRONMENT.md)。
 - [PM‑01 三方回环联调](docs/stage03/03a-pm01-native-api-result.md) 8/8 组有限通过：Keycloak、PostgreSQL 与 OA 验证了 Bearer 鉴权、选岗、审计落库及 IdP 注销后旧令牌被拒。独立 SQL 44/44、JDBC 3/3 不计入产品通过项。
 - PM‑01 同源会话、PM‑04 组织读取、PM‑07 授权决定和 PM‑55 审计查询仍默认关闭。[PM‑04 合成回归](docs/stage03/03a-local-implementation.md)覆盖同公司续页、跨租户和撤权游标拒绝，不替代正式角色签核。
-- [产品 QA](docs/stage03/03a-qa-evidence.md) 仍为 **0/22**。按[两批验收](docs/stage03/03a-final-acceptance.md)先用受控 HTTP 客户端验证真实 SDK/Servlet 回调和服务端会话；完整浏览器、MFA、重置及同源退出仍待验。`C-OCI-01` 仍阻断容器验收和生产发布。
+- [产品 QA](docs/stage03/03a-qa-evidence.md) 仍为 **0/22**。按[两批验收](docs/stage03/03a-final-acceptance.md)继续推进：[真实 SDK/Servlet 回调与本地退出](docs/stage03/03a-pm01-native-servlet-result.md)已通过受控 HTTP 客户端验证；[身份生命周期实测](docs/stage03/03a-pm01-native-lifecycle-result.md)补充合成 MFA、管理员辅助恢复及仅撤销旧会话的定向实测；[用户在 IdP 确认退出](docs/stage03/03a-pm01-native-user-logout-result.md)后，原 OA 会话被拒；[Keycloak 的固定退出返回](docs/stage03/03a-pm01-native-logout-return-result.md)已验证精确回跳与原状态；[OA 发起退出候选](docs/stage03/03a-pm01-oa-logout-offline-result.md)离线 6/6 组通过，默认关闭。[OA→Keycloak→OA 三方退出联动](docs/stage03/03a-pm01-native-oa-logout-result.md)已有限验证 8/8；真实浏览器与自助恢复仍待验。`C-OCI-01` 仍阻断容器验收和生产发布。
 
 ## Stage 02-C 历史技术验证
 

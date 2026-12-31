@@ -20,4 +20,4 @@ OA 使用 `verify-full` 连接 PostgreSQL；OA 到 Keycloak 使用专用测试�
 ## 证据索引与余项
 
 - 私有报告 SHA‑256：`82072d2eb78f6404d4ebfcae2e880145e2705781f79296fc5b7d6cb98c6821b4`；报告中 7 个 SQL/夹具/客户端候选输入摘要及执行 JAR 摘要，已与当前文件独立复核。此次为应用联调初始化最小库，不重复历史 [SQL 44/44](03a-db-verification-result.md) 与 [JDBC 3/3](03a-jdbc-verification-result.md) 批次。
-- 下一步验证真实 SDK/Servlet 回调与浏览器 Cookie，随后验 MFA、密码重置和同源退出。PM‑04/07/55 仍不接正式授权；22 项原产品验收均 `NOT-RUN`，`C-OCI-01` 独立阻断容器验收与生产发布。详见[两批验收](03a-final-acceptance.md)及[原 QA 矩阵](03a-qa-evidence.md)。
+- 后续[真实 SDK/Servlet 回调与本地退出](03a-pm01-native-servlet-result.md)已通过受控 HTTP 客户端验证；浏览器 Cookie 策略、MFA、密码重置和跨系统退出另验。PM‑04/07/55 仍不接正式授权；22 项原产品验收均 `NOT-RUN`，`C-OCI-01` 独立阻断容器验收与生产发布。详见[两批验收](03a-final-acceptance.md)及[原 QA 矩阵](03a-qa-evidence.md)。

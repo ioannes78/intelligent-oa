@@ -314,6 +314,184 @@ final class Pm01SignedSessionTest {
         assertEquals(before, f.introspections.get());
     }
 
+    @Test void providerLogoutValidatesExactOriginAndCurrentProofWithoutUserControlledDestination() throws Exception {
+        var f = new ExitFixture();
+        for (var change : List.<java.util.function.Consumer<MockHttpServletRequest>>of(
+                    r -> r.removeHeader("Origin"),
+                    r -> { r.removeHeader("Origin"); r.addHeader("Origin", "https://other.example.invalid"); },
+                    r -> r.addHeader("Origin", ORIGIN),
+                    r -> r.removeHeader(Pm01WebSessionBoundary.CSRF_HEADER),
+                    r -> r.addHeader(Pm01WebSessionBoundary.CSRF_HEADER, "duplicate"),
+                    r -> { r.removeHeader(Pm01WebSessionBoundary.CSRF_HEADER); r.addHeader(Pm01WebSessionBoundary.CSRF_HEADER, "wrong"); },
+                    r -> r.removeHeader(Pm01WebSessionBoundary.MARKER_HEADER),
+                    r -> { r.removeHeader(Pm01WebSessionBoundary.MARKER_HEADER); r.addHeader(Pm01WebSessionBoundary.MARKER_HEADER, MARKER); },
+                    r -> r.setQueryString("post_logout_redirect_uri=https://other.example.invalid"),
+                    r -> r.setContent("{\"redirect\":\"https://other.example.invalid\"}".getBytes(StandardCharsets.UTF_8)),
+                    r -> r.setRequestedSessionId("stale-pre-rotation-id"),
+                    r -> r.setRequestedSessionIdFromURL(true),
+                    r -> r.setServerName("other.example.invalid"),
+                    r -> r.setDispatcherType(jakarta.servlet.DispatcherType.FORWARD))) {
+            var request = f.startRequest(f.first, f.proof);
+            change.accept(request);
+            var response = f.exit.start(request);
+            assertTrue(Set.of(400, 401, 403).contains(response.getStatusCode().value()));
+            assertNull(response.getHeaders().getLocation());
+            assertNull(response.getHeaders().getFirst("Set-Cookie"));
+            assertFalse(f.first.isInvalid());
+        }
+    }
+
+    @Test void providerLogoutEndsLocalSessionBeforeFixedTokenFreeRedirectAndConsumesReturnOnlyOnce() throws Exception {
+        var f = new ExitFixture();
+        var firstRequest = f.startRequest(f.first, f.proof);
+        var duplicate = f.startRequest(f.first, f.proof);
+        var started = f.exit.start(firstRequest);
+        assertTrue(f.first.isInvalid());
+        assertEquals(303, started.getStatusCode().value());
+        var stale = f.exit.start(duplicate);
+        assertEquals(403, stale.getStatusCode().value());
+        assertNull(stale.getHeaders().getLocation());
+        assertNull(stale.getHeaders().getFirst("Set-Cookie"));
+        assertEquals("no-store", started.getHeaders().getCacheControl());
+        assertEquals("no-referrer", started.getHeaders().getFirst("Referrer-Policy"));
+        var location = started.getHeaders().getLocation();
+        assertNotNull(location);
+        assertEquals(ISSUER + "/protocol/openid-connect/logout", location.toString().split("\\?", 2)[0]);
+        var parameters = org.springframework.web.util.UriComponentsBuilder.fromUri(location).build().getQueryParams();
+        assertEquals(Set.of("client_id", "post_logout_redirect_uri", "state"), parameters.keySet());
+        assertEquals(List.of(HUMAN), parameters.get("client_id"));
+        assertEquals(ORIGIN + Pm01ProviderLogoutController.RETURN, java.net.URLDecoder.decode(
+                parameters.getFirst("post_logout_redirect_uri"), StandardCharsets.UTF_8));
+        assertFalse(location.toString().contains(f.browser.token));
+        assertNull(started.getBody());
+        var binding = started.getHeaders().getFirst("Set-Cookie");
+        assertNotNull(binding);
+        assertTrue(binding.startsWith(Pm01ProviderLogoutController.BINDING_COOKIE + "="));
+        for (String attr : List.of("Path=/", "Max-Age=90", "Secure", "HttpOnly", "SameSite=Lax")) assertTrue(binding.contains(attr));
+        assertFalse(binding.toLowerCase(java.util.Locale.ROOT).contains("domain="));
+        var ret = f.returnRequest(started);
+        var response = f.exit.signedOut(ret);
+        assertEquals(204, response.getStatusCode().value());
+        assertNull(response.getBody());
+        assertNull(response.getHeaders().getLocation());
+        assertNull(response.getHeaders().getFirst("Set-Cookie"));
+        assertEquals(400, f.exit.signedOut(ret).getStatusCode().value());
+        assertEquals(2, f.browser.introspections.get()); // Only attachment and initial metadata; no provider call during exit.
+    }
+
+    @Test void providerReturnRejectsWrongBrowserAmbiguityAndNonGetWithoutConsumingValidState() throws Exception {
+        var f = new ExitFixture();
+        var started = f.exit.start(f.startRequest(f.first, f.proof));
+        for (var change : List.<java.util.function.Consumer<MockHttpServletRequest>>of(
+                r -> r.setQueryString(null),
+                r -> r.setQueryString(r.getQueryString() + "&" + r.getQueryString()),
+                r -> r.setQueryString(r.getQueryString().replace("state=", "%73tate=")),
+                r -> r.setQueryString("state=" + "!".repeat(43)),
+                r -> r.setCookies(),
+                r -> r.setCookies(new jakarta.servlet.http.Cookie(Pm01ProviderLogoutController.BINDING_COOKIE,
+                        f.transactions.issue().orElseThrow().browserBinding())),
+                r -> r.setCookies(r.getCookies()[0], r.getCookies()[0]),
+                r -> r.setMethod("HEAD"),
+                r -> r.setDispatcherType(jakarta.servlet.DispatcherType.ERROR),
+                r -> r.setServerName("other.example.invalid"))) {
+            var request = f.returnRequest(started);
+            change.accept(request);
+            var response = f.exit.signedOut(request);
+            assertEquals(400, response.getStatusCode().value());
+            assertEquals("no-store", response.getHeaders().getCacheControl());
+            assertNull(response.getBody());
+            assertNull(response.getHeaders().getLocation());
+        }
+        assertEquals(204, f.exit.signedOut(f.returnRequest(started)).getStatusCode().value());
+    }
+
+    @Test void noReturnOrExpiredReturnNeverRestoresLocalAuthentication() throws Exception {
+        var f = new ExitFixture();
+        var presented = servletRequest("GET", Pm01WebSessionHttp.METADATA_PATH, f.first);
+        var started = f.exit.start(f.startRequest(f.first, f.proof));
+        assertEquals(303, started.getStatusCode().value());
+        // No outbound request is made by this handler. Not following Location covers no response/cancel locally.
+        assertEquals(401, f.bridge.metadata(presented).getStatusCode().value());
+        var errorReturn = f.returnRequest(started);
+        errorReturn.setQueryString("error=cancelled");
+        assertEquals(400, f.exit.signedOut(errorReturn).getStatusCode().value());
+        f.exitClock.at = NOW.plusSeconds(Pm01LogoutTransactions.TTL_SECONDS);
+        assertEquals(400, f.exit.signedOut(f.returnRequest(started)).getStatusCode().value());
+        assertEquals(401, f.bridge.metadata(presented).getStatusCode().value());
+    }
+
+    @Test void capacityFailureStillLeavesLocalSessionEndedAndNoRedirect() throws Exception {
+        var f = new ExitFixture();
+        for (int i = 0; i < 1024; i++) assertTrue(f.transactions.issue().isPresent());
+        var result = f.exit.start(f.startRequest(f.first, f.proof));
+        assertEquals(503, result.getStatusCode().value());
+        assertTrue(f.first.isInvalid());
+        assertNull(result.getHeaders().getLocation());
+        assertNull(result.getHeaders().getFirst("Set-Cookie"));
+    }
+
+    @Test void aLateReturnCannotTouchFreshLoginOrHelpOldProofEndIt() throws Exception {
+        var f = new ExitFixture();
+        var started = f.exit.start(f.startRequest(f.first, f.proof));
+        var replacement = new MockHttpSession();
+        complete(f.store, servletRequest("GET", Pm01BrowserRuntime.CALLBACK, replacement), f.browser.token);
+        var newMeta = servletRequest("GET", Pm01WebSessionHttp.METADATA_PATH, replacement);
+        var before = f.store.metadata(newMeta);
+        assertNotEquals(f.proof.sessionMarker(), before.sessionMarker());
+        assertEquals(403, f.exit.start(f.startRequest(replacement, f.proof)).getStatusCode().value());
+        // Even with the new authenticated session present, return never accesses Servlet session APIs.
+        var late = f.returnRequest(started);
+        late.setSession(replacement);
+        var response = f.exit.signedOut(late);
+        assertEquals(204, response.getStatusCode().value());
+        assertNull(response.getHeaders().getFirst("Set-Cookie"));
+        assertFalse(replacement.isInvalid());
+        assertEquals(before, f.store.metadata(newMeta));
+    }
+
+    private static final class ExitFixture {
+        final BrowserFixture browser = new BrowserFixture();
+        final Pm01ServletWebSessions store = new Pm01ServletWebSessions(browser.boundary, browser.clock);
+        final Pm01WebSessionHttp bridge = new Pm01WebSessionHttp(browser.boundary, store, ORIGIN);
+        final MovingClock exitClock = new MovingClock();
+        final Pm01LogoutTransactions transactions = new Pm01LogoutTransactions(exitClock);
+        final Pm01ProviderLogoutController exit = new Pm01ProviderLogoutController(new Pm01BrowserRuntime.WebSettings(
+                java.net.URI.create(ORIGIN), ISSUER, HUMAN, Duration.ofSeconds(120)), bridge, store, transactions);
+        final MockHttpSession first = new MockHttpSession();
+        final Pm01WebSessionHttp.Metadata proof;
+
+        ExitFixture() throws Exception {
+            complete(store, servletRequest("GET", Pm01BrowserRuntime.CALLBACK, first), browser.token);
+            proof = store.metadata(servletRequest("GET", Pm01WebSessionHttp.METADATA_PATH, first));
+        }
+
+        MockHttpServletRequest startRequest(MockHttpSession session, Pm01WebSessionHttp.Metadata metadata) {
+            var r = servletRequest("POST", Pm01ProviderLogoutController.START, session);
+            exactAuthority(r);
+            r.addHeader(Pm01WebSessionBoundary.MARKER_HEADER, metadata.sessionMarker());
+            r.addHeader(Pm01WebSessionBoundary.CSRF_HEADER, metadata.csrfToken());
+            return r;
+        }
+
+        MockHttpServletRequest returnRequest(ResponseEntity<Void> started) {
+            var r = new MockHttpServletRequest("GET", Pm01ProviderLogoutController.RETURN) {
+                @Override public jakarta.servlet.http.HttpSession getSession(boolean create) { return fail("return must not touch OA session"); }
+                @Override public jakarta.servlet.http.HttpSession getSession() { return fail("return must not touch OA session"); }
+            };
+            exactAuthority(r);
+            var value = started.getHeaders().getFirst("Set-Cookie").split("[=;]", 3)[1];
+            var loc = started.getHeaders().getLocation();
+            var state = org.springframework.web.util.UriComponentsBuilder.fromUri(loc).build().getQueryParams().getFirst("state");
+            r.setCookies(new jakarta.servlet.http.Cookie(Pm01ProviderLogoutController.BINDING_COOKIE, value));
+            r.setQueryString("state=" + state);
+            return r;
+        }
+
+        private static void exactAuthority(MockHttpServletRequest r) {
+            r.setScheme("https"); r.setSecure(true); r.setServerName("oa.example.invalid"); r.setServerPort(443);
+        }
+    }
+
     @Test void defaultContextDoesNotRegisterBrowserBridgeOrServletStore() {
         try (var context = new AnnotationConfigApplicationContext()) {
             var scan = new ClassPathBeanDefinitionScanner(context);

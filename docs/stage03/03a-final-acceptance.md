@@ -20,7 +20,13 @@
 
 1. [Keycloak 回环 HTTPS 切片已有限通过](03a-pm01-https-idp-result.md)：固定证书信任、精确回调和 S256，核对访问令牌与独立内省返回；已修正合成客户端缺少 `sub` 的问题。该切片未启动 Chrome，302 目标不等于 OA 收到了真实回调。
 2. [三方 Bearer API 实测 8/8 组通过](03a-pm01-native-api-result.md)：实际签发公钥与同令牌内省贯通 `GET /api/v1/me`、选岗 `POST` 和独立读回；拒绝、持久化审计与 IdP 注销后旧令牌立即拒绝均已核对。仍不代表 Web SDK 回调或完整 IAM 产品验收。
-3. 下一步在已获准的回环环境用受控 HTTP 客户端验证真实 SDK/Servlet 回调和服务端会话；不把客户端探针当作真实浏览器。经批准的正常 Chrome 沙箱就绪后，再验浏览器 Cookie、MFA、重置及同源退出。容器验收另按 [C‑OCI‑01 清单](../stage02c/host-acceptance.md)，不阻断后端验证。
+3. [真实 SDK/Servlet 回调和服务器会话 7/7 组通过](03a-pm01-native-servlet-result.md)：受控 HTTP 客户端验证实际 Cookie 响应、会话轮换、回调拒绝、CSRF、独立读回和本地退出。不是浏览器验收。容器验收另按 [C‑OCI‑01 清单](../stage02c/host-acceptance.md)，不阻断后端验证。
+
+4. [MFA、IdP 撤销与凭据生命周期实测](03a-pm01-native-lifecycle-result.md)：已取证 Keycloak 两因素的真实签名声明和 OA 独立判定；IdP 撤销后原 OA Cookie 的读写被拒。管理员辅助重置不自动撤销会话；定向复测已证明显式删除仅撤销指定旧会话。[自助恢复试验](03a-pm01-self-service-recovery-plan.md)待批准隔离渠道及策略；OA 路由强制 MFA、SSO 升阶、OA 发起的跨系统退出及真实浏览器行为另验。
+
+5. [用户在 Keycloak 确认退出 6/6](03a-pm01-native-user-logout-result.md)：仅打开确认页仍可读取；提交后同一未到期 OA Cookie 的元数据、读取及写入被拒，独立的同账号会话仍可读。未验证 OA 发起退出或浏览器。
+
+6. [Keycloak 固定退出返回 5/5](03a-pm01-native-logout-return-result.md)：仅提供登记客户端、固定返回地址与原 `state`，不传 ID Token。确认后实际 `Location` 与登记地址和状态完全一致，错目标返回 400。当批不跟随返回地址；后续 [OA 发起退出候选](03a-pm01-oa-logout-offline-result.md)已离线验证 6/6 组，保持默认关闭；后续[三方受控 HTTP 退出往返](03a-pm01-native-oa-logout-result.md)8/8，覆盖本地先注销、正确回跳、迟到 OA 回跳和独立同账号会话。真实浏览器、迟到 IdP 确认和规定的完整产品用例另验。
 
 ## 批次二：业务权限与审计
 
@@ -36,8 +42,10 @@
 
 ## 一次确认的回填项
 
+[现阶段最小待确认输入](03a-remaining-inputs.md)可独立回填；不重复申请已批准的回环后端组件。
+
 1. **身份与运行**：当前工作区组件启动许可已确认，不必再次逐项批准。首批准备合成 Keycloak realm、直连 HTTPS 与精确回调，并安排时限和清理；浏览器宿主就绪仍要实证，不重下现有制品。先验登录→选岗→独立读→本地退出，再验 IdP 撤销、MFA/重置和第二套租户配置；未经验证的环节不算产品通过。不发送凭据。
-2. **业务**：先指定 PM‑04 组织读取的数据负责人和权限批准人（下节为提案）。已有默认关闭的 HTTP 注册及[合成事务回归](../../apps/oa-server/oa-organization/src/test/java/internal/intelligentoa/organization/JdbcOrgReadTransactionTest.java#L63-L102)，验证同公司续页、异租户游标与撤权后旧游标拒绝；批准后才接持久端口，并在实际隔离服务验证同一批场景。PM‑07/PM‑55 可同时准备，其正式治理、最小角色、独立审计锚和 Worker 仍分别满足前置才放行。
+2. **业务**：使用 [PM‑04 正式签核空表](03a-pm04-signoff-packet.md)集中回填组织数据负责人、独立权限批准人、权威来源和最小角色（下节为提案）；实际签核材料只留在获准的私有治理记录。已有默认关闭的 HTTP 注册及[合成事务回归](../../apps/oa-server/oa-organization/src/test/java/internal/intelligentoa/organization/JdbcOrgReadTransactionTest.java#L63-L102)，验证同公司续页、异租户游标与撤权后旧游标拒绝；批准后才接持久端口，并在实际隔离服务验证同一批场景。PM‑07 决定、PM‑55 查询和 PM‑55 导出按[三份签核单](03a-pm07-pm55-signoff-packet.md)并行准备、分别签核；正式治理、最小角色、独立审计锚和 Worker 各自满足前置才进入验收。
 
 **最快可落地顺序**：身份输入齐备后先验 PM‑01；业务组优先准备 PM‑04 `org.read` 的受控投影，再在逐人及姓名权限齐备时验 PM‑05 `person.read`。其它业务入口按真实来源放行，仍属于同一业务验收批，不为每条路由另开请示。当前目录最小权限是待核准提案而非已实施的数据库角色。签核时明确是信任 OA 认证服务，还是还要求目录连接泄漏时不能冒用另一会话：后者须先有目录角色不能自行签发的执行上下文，不可用 GUC 或会话 UUID 替代。
 
