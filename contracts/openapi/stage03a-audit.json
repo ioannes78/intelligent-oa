@@ -1,0 +1,169 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "03-A PM-55 independent audit (current company)",
+    "version": "0.2.0-draft",
+    "description": "Draft for two existing DEL-11 PM-55 operations, with an offline transport candidate and no production wiring. Neither operation nor any export worker is enabled, deployed or runtime-verified. DEL-13 permits independent R19 audit access only with explicit OA grants; this subset is S2 for the current appointment company only. A verified human bearer and current effective OA appointment are required. The server derives tenant, company and subject from trusted context, checks explicit denials first, and requires a complete action and scope authorization chain. No cross-company or cross-tenant access, implicit administrator access, new permission grants or runtime routes. Only grant-execution-v1 rows with authoritative historical attribution to the trusted tenant and current company may be included, using the V011-recorded resource company. The V002 identity-v1 and V007 organization-v1 streams do not provide authoritative historical resource company and are excluded. Omit rows with missing or ambiguous attribution and never infer historical company from current organization membership."
+  },
+  "security": [{ "HumanBearer": [] }],
+  "paths": {
+    "/api/v1/audit": {
+      "get": {
+        "operationId": "readAudit",
+        "x-oa-action": "audit.read",
+        "description": "Requires audit.read. Admit only one occurrence each of scope, from, to, pageSize and cursor. GET has no body or command headers. Use canonical decimal pageSize; query timestamp colons may be literal or percent-encoded. The server enforces from < to and a UTC duration of at most 31 days, selecting occurredAt in [from, to). Authorize and restrict the eligible rows before pagination. No other filters, client sorting, totals or aggregates. Return only the safe audit projection; envelope requestId and traceId correlate the HTTP request, not the records.",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestId" },
+          { "$ref": "#/components/parameters/Scope" },
+          { "$ref": "#/components/parameters/From" },
+          { "$ref": "#/components/parameters/To" },
+          { "$ref": "#/components/parameters/PageSize" },
+          { "$ref": "#/components/parameters/Cursor" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized audit metadata; meta.cursor is null when there is no next page",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuditResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/AuthRequired" },
+          "403": { "$ref": "#/components/responses/AccessDenied" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/audit/exports": {
+      "post": {
+        "operationId": "queueAuditExport",
+        "x-oa-action": "audit.export",
+        "x-oa-required-actions": ["audit.export", "audit.read"],
+        "description": "Requires both audit.export and separate audit.read authorization in the same trusted S2 context. Resolve approvalRef through an authoritative source and require an effective, independently approved export matching the requesting subject, tenant, company, scope, normalized time criteria, fixed grant-execution-v1 stream and fixed safe projection. The stream and projection are not caller inputs. Apply the same time window, row eligibility and safe projection as GET. Admit no query parameters. The body is at most 4096 bytes of UTF-8 JSON with no duplicate keys, transfer encoding, content encoding or trailing JSON values. No existing record is modified; no expectedVersion or If-Match is used. Scope Idempotency-Key to trusted tenant, account and selected appointment; bind the receipt to the exact current context, action, normalized criteria, immutable approval revision and both authority revisions. The revision is resolved server-side and is not a request field. On replay, recheck current context, both authorizations, effective approval and separate approver eligibility bound to that approval revision. Require the same tenant, company, person, account and appointment, then evaluate independently authorized visibility of the original job and its saved criteria under the current context before disclosing the same jobId or an authorized conflict. A conflict does not queue again. Any future worker must recheck authorization and approval before generating an export. No download, link or job-status endpoint is included.",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestId" },
+          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "$ref": "stage03a-identity.json#/components/schemas/OpaqueId" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuditExportRequest" } } }
+        },
+        "responses": {
+          "202": {
+            "description": "Controlled asynchronous request durably queued, or the original job reference on authorized replay. Not export completion or availability.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuditExportResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/AuthRequired" },
+          "403": { "$ref": "#/components/responses/AccessDenied" },
+          "409": { "$ref": "#/components/responses/IdempotencyConflict" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": { "HumanBearer": { "type": "http", "scheme": "bearer" } },
+    "parameters": {
+      "RequestId": { "$ref": "stage03a-identity.json#/components/parameters/RequestId" },
+      "Scope": { "name": "scope", "in": "query", "required": true, "schema": { "$ref": "#/components/schemas/Scope" } },
+      "From": { "name": "from", "in": "query", "required": true, "description": "Inclusive UTC lower bound", "schema": { "$ref": "#/components/schemas/UtcInstant" } },
+      "To": { "name": "to", "in": "query", "required": true, "description": "Exclusive UTC upper bound; after from and at most 31 days later", "schema": { "$ref": "#/components/schemas/UtcInstant" } },
+      "PageSize": { "name": "pageSize", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 } },
+      "Cursor": {
+        "name": "cursor", "in": "query",
+        "description": "Opaque short-lived handle bound to the verified session, tenant, company, subject, selected appointment, current permissions and exact normalized query including effective page size. Recheck authorization on every page. Expiry, context or permission changes, or any mismatch invalidate the handle; restart without it. Not a data snapshot.",
+        "schema": { "$ref": "#/components/schemas/Handle" }
+      }
+    },
+    "headers": { "NoStore": { "schema": { "type": "string", "const": "no-store" } } },
+    "responses": {
+      "InvalidRequest": {
+        "description": "PM-01 INVALID_REQUEST or VALIDATION_FAILED; invalid inputs or unusable cursor, without revealing cursor validity details or ownership",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "stage03a-identity.json#/components/schemas/ErrorResponse" } } }
+      },
+      "AuthRequired": {
+        "description": "PM-01 AUTH_REQUIRED; no valid human credential",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "stage03a-identity.json#/components/schemas/ErrorResponse" } } }
+      },
+      "AccessDenied": {
+        "description": "PM-01 ACCESS_DENIED or CONTEXT_INVALID; no disclosure of credentials, approval or job existence, record details, cursor ownership or internal reasons",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "stage03a-identity.json#/components/schemas/ErrorResponse" } } }
+      },
+      "IdempotencyConflict": {
+        "description": "PM-01 IDEMPOTENCY_CONFLICT; an authorized caller reused its key with a different normalized request. Do not disclose the original request or job.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "stage03a-identity.json#/components/schemas/ErrorResponse" } } }
+      },
+      "Unavailable": {
+        "description": "PM-01 DEPENDENCY_UNAVAILABLE or AUDIT_UNAVAILABLE; fail closed without exposing internal details",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "stage03a-identity.json#/components/schemas/ErrorResponse" } } }
+      }
+    },
+    "schemas": {
+      "Scope": { "type": "string", "const": "CURRENT_COMPANY" },
+      "UtcInstant": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$", "description": "ISO 8601 UTC timestamp with a Z designator; the server validates the timestamp value." },
+      "Handle": { "type": "string", "minLength": 32, "maxLength": 32, "pattern": "^[0-9a-f]{32}$" },
+      "Meta": {
+        "type": "object", "additionalProperties": false, "required": ["cursor"],
+        "properties": { "cursor": { "anyOf": [{ "$ref": "#/components/schemas/Handle" }, { "type": "null" }] } }
+      },
+      "AuditEntry": {
+        "type": "object", "additionalProperties": false, "required": ["id", "action", "outcome", "occurredAt"],
+        "description": "Audit entry identifier and safe metadata only. No actor, original content, target, reason or per-record trace fields.",
+        "properties": {
+          "id": { "$ref": "stage03a-identity.json#/components/schemas/Uuid" },
+          "action": {
+            "type": "string",
+            "description": "Stored action_code allowlist for grant-execution-v1 (V011). The stored ISSUE execution code is grant.activate, not grant.issue. Other streams or codes are excluded.",
+            "enum": ["grant.activate", "grant.revoke"]
+          },
+          "outcome": { "type": "string", "const": "ALLOW" },
+          "occurredAt": { "$ref": "#/components/schemas/UtcInstant" }
+        }
+      },
+      "AuditResponse": {
+        "type": "object", "additionalProperties": false, "required": ["requestId", "traceId", "data", "meta"],
+        "properties": {
+          "requestId": { "$ref": "stage03a-identity.json#/components/schemas/OpaqueId" },
+          "traceId": { "$ref": "stage03a-identity.json#/components/schemas/Uuid" },
+          "data": { "type": "array", "maxItems": 100, "items": { "$ref": "#/components/schemas/AuditEntry" } },
+          "meta": { "$ref": "#/components/schemas/Meta" }
+        }
+      },
+      "AuditExportRequest": {
+        "type": "object", "additionalProperties": false, "required": ["scope", "criteria", "approvalRef"],
+        "properties": {
+          "scope": { "$ref": "#/components/schemas/Scope" },
+          "criteria": {
+            "type": "object", "additionalProperties": false, "required": ["from", "to"],
+            "description": "Server-validated half-open UTC interval [from, to) with from < to and duration at most 31 days.",
+            "properties": {
+              "from": { "$ref": "#/components/schemas/UtcInstant" },
+              "to": { "$ref": "#/components/schemas/UtcInstant" }
+            }
+          },
+          "approvalRef": {
+            "description": "Nonzero UUID referring to the original independent approval; not proof of approval by itself.",
+            "allOf": [{ "$ref": "stage03a-identity.json#/components/schemas/Uuid" }, { "not": { "const": "00000000-0000-0000-0000-000000000000" } }]
+          }
+        }
+      },
+      "AuditExportResponse": {
+        "type": "object", "additionalProperties": false, "required": ["requestId", "traceId", "data"],
+        "properties": {
+          "requestId": { "$ref": "stage03a-identity.json#/components/schemas/OpaqueId" },
+          "traceId": { "$ref": "stage03a-identity.json#/components/schemas/Uuid" },
+          "data": {
+            "type": "object", "additionalProperties": false, "required": ["jobId"],
+            "properties": { "jobId": { "$ref": "stage03a-identity.json#/components/schemas/Uuid" } }
+          }
+        }
+      }
+    }
+  }
+}

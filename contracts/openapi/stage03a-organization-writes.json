@@ -1,0 +1,330 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "03-A PM-04/05 organization and personnel writes",
+    "version": "0.1.0-draft",
+    "description": "Draft for exactly seven DEL-11 PM-04/05 write actions and their unregistered HTTP adapter. No HTTP route is registered or enabled. The adapter verifies a PM-01 human bearer; the unwired command port must resolve the current effective OA appointment and enforce the complete independent authorization chain for the exact action, fields and trusted targets. Explicit denials take precedence. Tenant, actor and ownership come only from trusted server sources; request IDs for business objects are lookup keys, never authority. This adapter grants no cross-company or cross-tenant write access. Missing, ambiguous or unavailable authority fails closed. Creation scopes (organization, person and appointment), runtime account policies, and actual handoff evidence remain unwired.\n\nFor every request, validate a single application/json body in strict UTF-8 (optional explicit charset UTF-8), no larger than 4096 bytes (4 KiB). Reject any query string, any Content-Encoding, ambiguous Content-Length or Transfer-Encoding, repeated critical headers (Authorization, Content-Type, X-Request-Id, Idempotency-Key, If-Match), malformed JSON, repeated object keys, trailing JSON and unexpected members. The HTTP adapter enforces transport and lexical checks not expressible in JSON Schema.\n\nRequire Idempotency-Key for every command. Scope it to trusted tenant, account and selected appointment across all seven actions. Authorize the action and trusted target(s) before reading the receipt. The key is tied to the exact action, target, effective version and normalized typed input; an authorized mismatch conflicts. On an authorized replay, recheck the current context, action, targets and independent visibility of the recorded effect and return its original resourceId and rowVersion without applying the command again. No replay flag, business data, evidence, caller-supplied ownership or internal decision reasons are returned. The mutation, receipt and success audit must commit together."
+  },
+  "security": [{ "HumanBearer": [] }],
+  "paths": {
+    "/api/v1/orgs": {
+      "post": {
+        "operationId": "createOrganization",
+        "x-oa-action": "org.create",
+        "description": "Create a company or department. COMPANY forbids companyId, even when null; DEPARTMENT requires a nonzero companyId lookup key. parentId may be omitted or null. The requested parent is an input to trusted creation-scope resolution, not proof of authority or ownership; this resolution is not wired, even with a parent present. If-Match is forbidden.",
+        "parameters": [{ "$ref": "#/components/parameters/RequestId" }, { "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateOrganization" } } }
+        },
+        "responses": {
+          "201": { "$ref": "#/components/responses/Created" },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/AuthRequired" },
+          "403": { "$ref": "#/components/responses/AccessDenied" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/orgs/{id}": {
+      "patch": {
+        "operationId": "updateOrganization",
+        "x-oa-action": "org.update",
+        "description": "Send the complete editable definition (kind, parentId, code, name), not a merge patch. The target kind and company ownership do not change. parentId is required; null explicitly specifies root, not 'leave unchanged'. Deny a move to root from a non-root node. For COMPANY, any non-null proposed parent is unavailable, including retaining the current non-null parent or reparenting. An already-root node may remain at root subject to authorization. Any non-null department parent, even if unchanged, must resolve to an independently authorized active destination in the target's company. Reject self-placement, cycles and unresolved destinations; never downgrade a failed destination check to a rename.",
+        "parameters": [{ "$ref": "#/components/parameters/ResourceId" }, { "$ref": "#/components/parameters/RequestId" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/IfMatch" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateOrganization" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Updated" },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/AuthRequired" },
+          "403": { "$ref": "#/components/responses/AccessDenied" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/orgs/{id}/deactivate": {
+      "post": {
+        "operationId": "deactivateOrganization",
+        "x-oa-action": "org.deactivate",
+        "description": "Deactivate an existing organization without cascading or rewriting historical ownership. Resolve its kind and target and check dependencies (including active children or departments, positions, appointments and handoff) from trusted facts; caller flags and unresolved prerequisites cannot authorize deactivation.",
+        "parameters": [{ "$ref": "#/components/parameters/ResourceId" }, { "$ref": "#/components/parameters/RequestId" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/IfMatch" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeactivateOrganization" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Updated" },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/AuthRequired" },
+          "403": { "$ref": "#/components/responses/AccessDenied" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/people": {
+      "post": {
+        "operationId": "createPerson",
+        "x-oa-action": "person.create",
+        "description": "Register a person with a tenant-unique personNo. Do not create an account, assignment, role or identity-provider mapping. A trusted creation scope is required and not wired; do not infer scope from the actor's current appointment. If-Match is forbidden.",
+        "parameters": [{ "$ref": "#/components/parameters/RequestId" }, { "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreatePerson" } } }
+        },
+        "responses": {
+          "201": { "$ref": "#/components/responses/Created" },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/AuthRequired" },
+          "403": { "$ref": "#/components/responses/AccessDenied" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/accounts/{id}": {
+      "patch": {
+        "operationId": "updateAccount",
+        "x-oa-action": "account.update",
+        "description": "Change managed account state only; preserve person and IdP mapping. A successful state change advances the authorization epoch atomically. Check reactivation eligibility or handoff tracking from trusted sources. Resolve the exact account's linked person and all appointments still marked ACTIVE, even when outside the current validity window. The same-company candidate authorizes each distinct affected department: missing authority, missing scope, over-bound evidence or any other company prevents the change. Never substitute the caller's company or a single assignment. Policy and lifecycle evidence providers are not configured. This is not an emergency revocation or IdP logout endpoint.",
+        "parameters": [{ "$ref": "#/components/parameters/ResourceId" }, { "$ref": "#/components/parameters/RequestId" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/IfMatch" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateAccount" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Updated" },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/AuthRequired" },
+          "403": { "$ref": "#/components/responses/AccessDenied" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/appointments": {
+      "post": {
+        "operationId": "createAppointment",
+        "x-oa-action": "appointment.create",
+        "description": "Create a primary or secondary appointment with a half-open validity window [validFrom, validTo). An absent or null validTo means no upper bound; otherwise it must be strictly later than validFrom as an instant. Same-person primary windows in one company must not overlap, including historical windows. All references, including companyId, are lookup-only. Verify the person, company, department and position and their associations from trusted tenant facts and require independent creation scope; trusted scope resolution is not wired. If-Match is forbidden.",
+        "parameters": [{ "$ref": "#/components/parameters/RequestId" }, { "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateAppointment" } } }
+        },
+        "responses": {
+          "201": { "$ref": "#/components/responses/Created" },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/AuthRequired" },
+          "403": { "$ref": "#/components/responses/AccessDenied" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/appointments/{id}/end": {
+      "post": {
+        "operationId": "endAppointment",
+        "x-oa-action": "appointment.end",
+        "description": "End the existing appointment at endAt (exclusive). endAt must be after its stored validFrom, no later than the server's current instant, and cannot extend a finite stored validTo. Preserve historical ownership; the server alone obtains and verifies trusted handoff evidence bound to the exact tenant, appointment, revision and effective end. Do not accept any caller-supplied handoff flag or reference; missing or unverified evidence cannot authorize an end.",
+        "parameters": [{ "$ref": "#/components/parameters/ResourceId" }, { "$ref": "#/components/parameters/RequestId" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/IfMatch" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EndAppointment" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Updated" },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/AuthRequired" },
+          "403": { "$ref": "#/components/responses/AccessDenied" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": { "HumanBearer": { "type": "http", "scheme": "bearer" } },
+    "parameters": {
+      "RequestId": { "$ref": "stage03a-identity.json#/components/parameters/RequestId" },
+      "ResourceId": { "name": "id", "in": "path", "required": true, "schema": { "$ref": "#/components/schemas/NonzeroUuid" } },
+      "IdempotencyKey": { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "$ref": "stage03a-identity.json#/components/schemas/OpaqueId" } },
+      "IfMatch": {
+        "name": "If-Match",
+        "in": "header",
+        "description": "One strong decimal row-version tag (quoted, no leading zeros except 0; no list, wildcard or weak tag). Required if the body omits expectedRowVersion. If both are present they must agree, otherwise 400. The application enforces 0 through 9007199254740990; exactly 9007199254740991 is exhausted and returns 409 VERSION_CONFLICT, not an increment. Values above that are invalid (400).",
+        "schema": { "type": "string", "pattern": "^\"(0|[1-9][0-9]{0,15})\"(?![\\s\\S])" }
+      }
+    },
+    "headers": { "NoStore": { "schema": { "type": "string", "const": "no-store" } } },
+    "responses": {
+      "Created": {
+        "description": "Original created resource reference at version zero, including on authorized replay.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateResponse" } } }
+      },
+      "Updated": {
+        "description": "Affected resource reference at the submitted version plus one. Authorized replay returns that original effect, not the current row or its latest version.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateResponse" } } }
+      },
+      "InvalidRequest": {
+        "description": "PM-01 INVALID_REQUEST or VALIDATION_FAILED: malformed or out-of-contract input, missing or inconsistent version precondition, or failed input validation.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "stage03a-identity.json#/components/schemas/ErrorResponse" } } }
+      },
+      "AuthRequired": {
+        "description": "PM-01 AUTH_REQUIRED: a single verified human bearer credential is required.",
+        "headers": {
+          "Cache-Control": { "$ref": "#/components/headers/NoStore" },
+          "WWW-Authenticate": { "schema": { "type": "string", "const": "Bearer" } }
+        },
+        "content": { "application/json": { "schema": { "$ref": "stage03a-identity.json#/components/schemas/ErrorResponse" } } }
+      },
+      "AccessDenied": {
+        "description": "PM-01 ACCESS_DENIED or CONTEXT_INVALID: no usable current context, action authority, trusted target or replay visibility. Do not disclose whether a target, destination, or receipt exists.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "stage03a-identity.json#/components/schemas/ErrorResponse" } } }
+      },
+      "Conflict": {
+        "description": "PM-01 VERSION_CONFLICT (stale or exhausted version), IDEMPOTENCY_CONFLICT (authorized reuse with different normalized input or action) or POLICY_CONFLICT (authoritative lifecycle precondition not satisfied). Do not disclose the prior request or effect on conflict.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "stage03a-identity.json#/components/schemas/ErrorResponse" } } }
+      },
+      "Unavailable": {
+        "description": "PM-01 DEPENDENCY_UNAVAILABLE or AUDIT_UNAVAILABLE: fail closed without internal details.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "stage03a-identity.json#/components/schemas/ErrorResponse" } } }
+      }
+    },
+    "schemas": {
+      "NonzeroUuid": {
+        "$ref": "stage03a-identity.json#/components/schemas/Uuid",
+        "description": "Nonzero UUID in canonical hyphenated shape, case-insensitive hexadecimal.",
+        "minLength": 36,
+        "maxLength": 36,
+        "not": { "const": "00000000-0000-0000-0000-000000000000" }
+      },
+      "NullableUuid": { "anyOf": [{ "$ref": "#/components/schemas/NonzeroUuid" }, { "type": "null" }] },
+      "OrganizationKind": { "type": "string", "enum": ["COMPANY", "DEPARTMENT"] },
+      "ExpectedRowVersion": {
+        "type": "integer",
+        "format": "int64",
+        "minimum": 0,
+        "maximum": 9007199254740990,
+        "description": "Use a JSON integer token (no decimal point or exponent). Required unless If-Match is supplied; both must agree. A syntactically valid value of 9007199254740991 returns 409 VERSION_CONFLICT; successful updates can return that value but cannot increment it."
+      },
+      "NonblankText": {
+        "type": "string",
+        "minLength": 1,
+        "not": { "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]" },
+        "description": "Nonblank Unicode text. Length limits count Unicode code points; the application also checks for blank-only input, ISO controls and unpaired surrogates."
+      },
+      "CodeOrPersonNo": { "$ref": "#/components/schemas/NonblankText", "maxLength": 64 },
+      "CompanyName": { "$ref": "#/components/schemas/NonblankText", "maxLength": 200 },
+      "DepartmentOrPersonName": { "$ref": "#/components/schemas/NonblankText", "maxLength": 100 },
+      "AppointmentTime": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?!0000-)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.[0-9]{1,6})?(?!-00:00)(?:Z|[+-](?:(?:0[0-9]|1[0-7]):[0-5][0-9]|18:00))(?![\\s\\S])",
+        "description": "RFC 3339 timestamp subset: four-digit year 0001–9999, uppercase T, seconds required (no leap second), optional 1–6 fractional digits, and uppercase Z or a numeric offset no larger than ±18:00. Do not use the unknown offset -00:00. Validate the calendar and compare instants in the application without rounding."
+      },
+      "CreateOrganization": {
+        "type": "object", "additionalProperties": false, "required": ["kind", "code", "name"],
+        "properties": {
+          "kind": { "$ref": "#/components/schemas/OrganizationKind" },
+          "companyId": { "$ref": "#/components/schemas/NonzeroUuid", "description": "Lookup-only; required for DEPARTMENT, prohibited for COMPANY." },
+          "parentId": { "$ref": "#/components/schemas/NullableUuid", "description": "Optional requested parent for trusted creation-scope resolution. Omitted and null both request no parent." },
+          "code": { "$ref": "#/components/schemas/CodeOrPersonNo" },
+          "name": { "$ref": "#/components/schemas/CompanyName" }
+        },
+        "if": { "properties": { "kind": { "const": "DEPARTMENT" } }, "required": ["kind"] },
+        "then": { "required": ["companyId"], "properties": { "name": { "$ref": "#/components/schemas/DepartmentOrPersonName" } } },
+        "else": { "not": { "required": ["companyId"] } }
+      },
+      "UpdateOrganization": {
+        "type": "object", "additionalProperties": false, "required": ["kind", "parentId", "code", "name"],
+        "properties": {
+          "kind": { "$ref": "#/components/schemas/OrganizationKind" },
+          "parentId": { "$ref": "#/components/schemas/NullableUuid", "description": "Required in the full editable definition. Null explicitly represents root; authorization rules above still apply." },
+          "code": { "$ref": "#/components/schemas/CodeOrPersonNo" },
+          "name": { "$ref": "#/components/schemas/CompanyName" },
+          "expectedRowVersion": { "$ref": "#/components/schemas/ExpectedRowVersion" }
+        },
+        "if": { "properties": { "kind": { "const": "DEPARTMENT" } }, "required": ["kind"] },
+        "then": { "properties": { "name": { "$ref": "#/components/schemas/DepartmentOrPersonName" } } }
+      },
+      "DeactivateOrganization": {
+        "type": "object", "additionalProperties": false, "required": ["kind"],
+        "properties": {
+          "kind": { "$ref": "#/components/schemas/OrganizationKind" },
+          "expectedRowVersion": { "$ref": "#/components/schemas/ExpectedRowVersion" }
+        }
+      },
+      "CreatePerson": {
+        "type": "object", "additionalProperties": false, "required": ["personNo", "name"],
+        "properties": {
+          "personNo": { "$ref": "#/components/schemas/CodeOrPersonNo" },
+          "name": { "$ref": "#/components/schemas/DepartmentOrPersonName" }
+        }
+      },
+      "UpdateAccount": {
+        "type": "object", "additionalProperties": false, "required": ["accountState"],
+        "properties": {
+          "accountState": { "type": "string", "enum": ["ACTIVE", "DISABLED"] },
+          "expectedRowVersion": { "$ref": "#/components/schemas/ExpectedRowVersion" }
+        }
+      },
+      "CreateAppointment": {
+        "type": "object", "additionalProperties": false,
+        "required": ["personId", "companyId", "departmentId", "positionId", "primary", "validFrom"],
+        "properties": {
+          "personId": { "$ref": "#/components/schemas/NonzeroUuid" },
+          "companyId": { "$ref": "#/components/schemas/NonzeroUuid", "description": "Lookup-only; never an ownership claim." },
+          "departmentId": { "$ref": "#/components/schemas/NonzeroUuid" },
+          "positionId": { "$ref": "#/components/schemas/NonzeroUuid" },
+          "primary": { "type": "boolean" },
+          "validFrom": { "$ref": "#/components/schemas/AppointmentTime", "description": "Inclusive lower bound." },
+          "validTo": {
+            "description": "Exclusive upper bound, later than validFrom when present and non-null. Absent or null means open-ended.",
+            "anyOf": [{ "$ref": "#/components/schemas/AppointmentTime" }, { "type": "null" }]
+          }
+        }
+      },
+      "EndAppointment": {
+        "type": "object", "additionalProperties": false, "required": ["endAt"],
+        "properties": {
+          "endAt": { "$ref": "#/components/schemas/AppointmentTime", "description": "Exclusive new upper bound of the retained appointment window." },
+          "expectedRowVersion": { "$ref": "#/components/schemas/ExpectedRowVersion" }
+        }
+      },
+      "WriteResponse": {
+        "type": "object", "additionalProperties": false, "required": ["requestId", "traceId", "data"],
+        "properties": {
+          "requestId": { "$ref": "stage03a-identity.json#/components/schemas/OpaqueId" },
+          "traceId": { "$ref": "stage03a-identity.json#/components/schemas/Uuid" },
+          "data": {
+            "type": "object", "additionalProperties": false, "required": ["resourceId", "rowVersion"],
+            "properties": {
+              "resourceId": { "$ref": "#/components/schemas/NonzeroUuid" },
+              "rowVersion": { "$ref": "stage03a-identity.json#/components/schemas/RowVersion" }
+            }
+          }
+        }
+      },
+      "CreateResponse": {
+        "$ref": "#/components/schemas/WriteResponse",
+        "properties": { "data": { "properties": { "rowVersion": { "const": 0 } } } }
+      },
+      "UpdateResponse": {
+        "$ref": "#/components/schemas/WriteResponse",
+        "properties": { "data": { "properties": { "rowVersion": { "minimum": 1 } } } }
+      }
+    }
+  }
+}

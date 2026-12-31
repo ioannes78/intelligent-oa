@@ -1,0 +1,110 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "03-A PM-04/05 same-company read subset",
+    "version": "0.4.0-draft",
+    "description": "Unregistered DEL-11 candidate. Human bearer and verified current OA appointment are required. Check explicit denials before querying business data or resolving cursors. Organization queries require whole-slice authority; personnel queries require a separately authorized row and field projection, with no whole-slice fallback. No arbitrary filters, sorting, counts, cross-company shares, or export."
+  },
+  "security": [{ "HumanBearer": [] }],
+  "paths": {
+    "/api/v1/orgs": {
+      "get": {
+        "operationId": "readOrganizations",
+        "x-oa-action": "org.read",
+        "description": "Enabled selected company and its enabled departments. Only pageSize and cursor are admitted.",
+        "parameters": [{ "$ref": "#/components/parameters/RequestId" }, { "$ref": "#/components/parameters/PageSize" }, { "$ref": "#/components/parameters/Cursor" }],
+        "responses": {
+          "200": {
+            "description": "Authorized organization entries",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrgResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/people": {
+      "get": {
+        "operationId": "readPeople",
+        "x-oa-action": "person.read",
+        "description": "Enabled people with an eligible current appointment in the selected company. Only pageSize and cursor are admitted. The server verifies complete current row and field denials before pagination. Without row and identifier read permission the row is absent; without independent granted name read at the actual classification the name property is omitted, not replaced by a placeholder. Continuations bind the exact authorized projection and are rejected if it changes. No personnel number, accounts, contacts or export.",
+        "parameters": [{ "$ref": "#/components/parameters/RequestId" }, { "$ref": "#/components/parameters/PageSize" }, { "$ref": "#/components/parameters/Cursor" }],
+        "responses": {
+          "200": {
+            "description": "Authorized personnel entries",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PeopleResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": { "HumanBearer": { "type": "http", "scheme": "bearer" } },
+    "parameters": {
+      "RequestId": { "$ref": "stage03a-identity.json#/components/parameters/RequestId" },
+      "PageSize": { "name": "pageSize", "in": "query", "description": "Canonical decimal 1–100, without leading zeroes. Use each query key at most once with literal ASCII; encoded spellings and extra keys are rejected.", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 } },
+      "Cursor": {
+        "name": "cursor", "in": "query",
+        "description": "Opaque short-lived handle bound to the verified session, current authorization including its validity window, and exact query. Restart at the first page if expired or replaced. Not a data snapshot.",
+        "schema": { "$ref": "#/components/schemas/Handle" }
+      }
+    },
+    "headers": { "NoStore": { "schema": { "type": "string", "const": "no-store" } } },
+    "responses": {
+      "Error": {
+        "description": "Safe error without credential, unauthorized resource or cursor ownership details",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "stage03a-identity.json#/components/schemas/ErrorResponse" } } }
+      }
+    },
+    "schemas": {
+      "Handle": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+      "Meta": {
+        "type": "object", "additionalProperties": false, "required": ["cursor"],
+        "properties": { "cursor": { "anyOf": [{ "$ref": "#/components/schemas/Handle" }, { "type": "null" }] } }
+      },
+      "OrgEntry": {
+        "type": "object", "additionalProperties": false, "required": ["kind", "id", "name"],
+        "properties": {
+          "kind": { "type": "string", "enum": ["COMPANY", "DEPARTMENT"] },
+          "id": { "$ref": "stage03a-identity.json#/components/schemas/Uuid" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 200 }
+        }
+      },
+      "PersonEntry": {
+        "type": "object", "additionalProperties": false, "required": ["kind", "id"],
+        "properties": {
+          "kind": { "type": "string", "const": "PERSON" },
+          "id": { "$ref": "stage03a-identity.json#/components/schemas/Uuid" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 100 }
+        }
+      },
+      "OrgResponse": {
+        "type": "object", "additionalProperties": false, "required": ["requestId", "traceId", "data", "meta"],
+        "properties": {
+          "requestId": { "$ref": "stage03a-identity.json#/components/schemas/OpaqueId" },
+          "traceId": { "$ref": "stage03a-identity.json#/components/schemas/Uuid" },
+          "data": { "type": "array", "maxItems": 100, "items": { "$ref": "#/components/schemas/OrgEntry" } },
+          "meta": { "$ref": "#/components/schemas/Meta" }
+        }
+      },
+      "PeopleResponse": {
+        "type": "object", "additionalProperties": false, "required": ["requestId", "traceId", "data", "meta"],
+        "properties": {
+          "requestId": { "$ref": "stage03a-identity.json#/components/schemas/OpaqueId" },
+          "traceId": { "$ref": "stage03a-identity.json#/components/schemas/Uuid" },
+          "data": { "type": "array", "maxItems": 100, "items": { "$ref": "#/components/schemas/PersonEntry" } },
+          "meta": { "$ref": "#/components/schemas/Meta" }
+        }
+      }
+    }
+  }
+}

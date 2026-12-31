@@ -57,23 +57,49 @@ def verify(source, records):
         result.append({'group':r['group'],'path':r['path'],'status':status})
     return result
 
-def unpack_tar(path, target, allow_hardlinks=False):
+def unpack_tar(path, target, allow_hardlinks=False, build_tools_only=False):
     # Allow only regular files and directories for build tools. Bound size/members.
     with tarfile.open(path,'r:*') as tf:
         members=tf.getmembers()
-        if len(members)>20000 or sum(m.size for m in members)>1024**3:
+        if len(members)>20000 or any(m.size < 0 for m in members) or sum(m.size for m in members)>1024**3:
             raise ValueError('archive limit')
         seen=set()
         regular=set()
         for m in members:
             p=PurePosixPath(m.name)
-            if p.is_absolute() or '..' in p.parts or not p.parts or not (m.isfile() or m.isdir() or (allow_hardlinks and m.islnk())):
+            if p.is_absolute() or '..' in p.parts or not p.parts or '\\' in m.name or not (m.isfile() or m.isdir() or (allow_hardlinks and m.islnk())):
                 raise ValueError('unsafe archive entry')
             if p in seen:raise ValueError('duplicate entry')
             seen.add(p)
             if m.islnk() and PurePosixPath(m.linkname) not in regular:raise ValueError('unsafe hardlink target')
             if m.isfile():regular.add(p)
-        tf.extractall(target,members=members,filter='data')
+        if build_tools_only and not allow_hardlinks and not hasattr(tarfile,'data_filter'):
+            # Older Python: restore_tools supplies a new, private staging directory.
+            # Never use unfiltered extract/extractall. Materialize only plain data,
+            # without archive ownership, links, special modes, or file overwrites.
+            for m in members:
+                if m.type not in (tarfile.REGTYPE, tarfile.AREGTYPE, tarfile.DIRTYPE) or m.sparse is not None:
+                    raise ValueError('unsupported tool archive entry')
+                if any(parent in regular for parent in PurePosixPath(m.name).parents):
+                    raise ValueError('non-directory tool archive parent')
+            root=target.resolve(strict=True)
+            if root.stat().st_uid!=os.geteuid() or stat.S_IMODE(root.stat().st_mode)!=0o700 or target.is_symlink():
+                raise ValueError('tool staging must be private')
+            for m in members:
+                out=root
+                parts=PurePosixPath(m.name).parts
+                parents=parts if m.isdir() else parts[:-1]
+                for part in parents:
+                    out=out/part
+                    out.mkdir(mode=0o700,exist_ok=True)
+                    if not stat.S_ISDIR(out.lstat().st_mode):
+                        raise ValueError('unsafe tool staging directory')
+                if m.isfile():
+                    with tf.extractfile(m) as source, (out/parts[-1]).open('xb') as dest:
+                        shutil.copyfileobj(source,dest,1024*1024)
+                        os.fchmod(dest.fileno(),0o700 if m.mode & stat.S_IXUSR else 0o600)
+        else:
+            tf.extractall(target,members=members,filter='data')
 
 def restore_tools(source, dest, records):
     # Completely new destination. Verify first, then staged atomic rename.
@@ -82,13 +108,13 @@ def restore_tools(source, dest, records):
     if len(chosen)!=2 or any(x['status']!='MATCH' for x in verify(source,chosen)):
         raise ValueError('build archives not verified')
     with tempfile.TemporaryDirectory(prefix='oa-restore-',dir=dest.parent) as d:
-        stage=Path(d)/'build-tools';stage.mkdir()
+        stage=Path(d)/'build-tools';stage.mkdir(mode=0o700)
         for r in chosen:
             p=safe_file(source,r['path'])
             # Copy into private staging before second digest + extraction to avoid TOCTOU.
             copy=Path(d)/p.name;shutil.copyfile(p,copy)
             if digest(copy,r['algorithm'])!=r['digest']:raise ValueError('copy mismatch')
-            unpack_tar(copy,stage)
+            unpack_tar(copy,stage,build_tools_only=True)
         java=stage/'amazon-corretto-21.0.13.1.2-linux-x64/bin/javac'
         mvn=stage/'apache-maven-3.10.3/bin/mvn'
         if not all(x.is_file() and os.access(x,os.X_OK) for x in (java,mvn)):raise ValueError('tool layout')

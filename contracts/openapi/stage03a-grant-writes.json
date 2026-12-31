@@ -1,0 +1,322 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "03-A PM-06/07/08 grant, role and policy writes",
+    "version": "0.1.0-draft",
+    "description": "Draft with a standalone transport candidate for the six DEL-11 PM-06/07/08 writes. No HTTP route is registered or enabled. This is a same-company human S2 candidate slice, not the complete DEL-13 scope matrix. No grant application, role/policy publication, reason management, direct grant edit, emergency bypass or service/Agent entry point is defined. Success responses describe proposed wire effects after durable commit, not effects currently available. PM-06 validates but has no authoritative draft store; PM-07 plans decisions and has a candidate journal, not a complete durable decision/receipt flow; PM-08 has transaction, evidence, receipt and success-audit candidates, not wired authority, reason or Outbox providers. The authoritative upstream handoff, publication, independent approval and delegation, current policy/denials and result visibility, independent denial audit and runtime privileges remain unwired. V008–V011, database concurrency and HTTP were not runtime-verified. The wire shape, including reason admission and mapping, is a review candidate, not an authoritative persistence schema.\n\nRequire HTTPS and a verified human Keycloak bearer; use trusted issuer-to-tenant mapping, authenticated session, account, natural person and the effective OA selected appointment and company, with current session and authorization epochs rechecked in the trusted write boundary. Derive action from the route. Require independent authorization for the exact action, fields, trusted target, purpose and delegated ceiling; explicit denials take precedence and incomplete evidence fails closed. Role templates and IdP claims alone confer no authority. Do not accept caller claims of tenant/company ownership, actor/appointment, applicant, beneficiary, authorization, approval status, proposal/release version, delegation, handoff, time of decision, state or trace. Path IDs and approvalRef are lookup keys only. Do not trust a draft, a journal row or an ID as proof of approved or published authority.\n\nAccept only the exact POST paths shown, with a literal nonzero UUID where applicable, no path aliases, and no query string. Accept one strict UTF-8 application/json object, no more than 4096 bytes (optional charset UTF-8). Reject Content-Encoding, Transfer-Encoding, ambiguous or inconsistent Content-Length, duplicate critical headers (Authorization, Content-Type, Content-Length, X-Request-Id, Idempotency-Key, If-Match), duplicate object keys, trailing JSON and unexpected members. Transport and lexical checks are not guaranteed by JSON Schema. Normalize X-Request-Id and produce traceId on the server; neither is an identity or authority input.\n\nRequire Idempotency-Key for all six actions. Scope it to trusted tenant, account and selected appointment; bind the receipt to the exact action, target, effective precondition, verified immutable proposal/approval where applicable, and normalized typed input including a protected binding to the reason when supplied. Recheck current context, authorization, exact evidence and applicable reason before receipt lookup. For a PM-08 replay derive the expected historical effect from the verified execution journal and check separate current visibility before receipt lookup; for any replay check separate current visibility before disclosing the original effect. An authorized same-key mismatch is a conflict without prior details; a matching authorized replay returns the original result, not the live row, without another mutation. A new key cannot bypass the journal or grant CAS. Commit each durable effect with its receipt and required success audit; PM-08 also requires the TX-01 steps below. No draft or decision receipt provider is assumed.\n\nExternal reason is a rationale input only: it cannot create, replace or prove approval or any other authorization. PM-07 requires a reason for rejection; approval can carry one. PM-08 requires a reason for either execution. An authorized server-side adapter would have to admit the rationale through a protected source and bind it to the verified actor, exact operation and terms before use; this source, persistence, retention and HTTP mapping are not wired. PM-08's internal reasonRef resolves immutable metadata bound to the performer, exact proposal, approval, full command and half-open validity window. It is neither an external member nor a raw reason string, and cannot be caller-supplied or synthesized from unchecked text. A new execution needs current validity; replay requires current reason access and coverage of the original execution time, without minting a different reference for the same accepted command. Missing, expired (at the relevant time), inaccessible or mismatched evidence fails closed. Never echo reason or reasonRef in responses or errors or write raw rationale to request logs, receipts, audit or Outbox; the PM-08 internal owner-only receipt may keep the verified reference, not the text."
+  },
+  "security": [{ "HumanBearer": [] }],
+  "x-oa-status": "unregistered-draft",
+  "paths": {
+    "/api/v1/roles/drafts": {
+      "post": {
+        "operationId": "createRoleDraft",
+        "x-oa-action": "role.draft",
+        "description": "Draft a role_version only. Require current R04 with independent role.draft authority, or R02/R03 with independently approved draft capability. The server resolves the draft target/identity and proposed company scope and requires separate current drafting delegation bound to the exact proposal, including its validity window. The proposed actions are not permissions being exercised or granted. Neither this capability nor the draft implies PM-07 decision, publication or PM-08 execution authority. No existing row is being changed; If-Match and expectedRowVersion are forbidden.",
+        "parameters": [{ "$ref": "#/components/parameters/RequestId" }, { "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DraftRequest" } } }
+        },
+        "responses": {
+          "201": { "$ref": "#/components/responses/DraftCreated" },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/AuthRequired" },
+          "403": { "$ref": "#/components/responses/AccessDenied" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/policies/drafts": {
+      "post": {
+        "operationId": "createPolicyDraft",
+        "x-oa-action": "policy.draft",
+        "description": "Draft a deny_policy or scope_rule only. Require current R04 with independent policy.draft authority, or R02/R03 with independently approved draft capability for this action. Resolve the exact draft target and scope and verify current, proposal-bound drafting delegation just as for a role draft, but never reuse role.draft permission. The domain distinguishes DENY_POLICY from SCOPE_POLICY; DEL-11 does not specify their HTTP discriminator or trusted binding. Neither a caller-supplied kind nor a default is accepted; the unregistered adapter returns DEPENDENCY_UNAVAILABLE after authenticating and validating the request, without calling any write operation. Do not wire this path until unambiguous, reviewed subtype resolution is available. No draft is published, evaluated as live policy or made into a grant. If-Match and expectedRowVersion are forbidden.",
+        "parameters": [{ "$ref": "#/components/parameters/RequestId" }, { "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DraftRequest" } } }
+        },
+        "responses": {
+          "201": { "$ref": "#/components/responses/DraftCreated" },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/AuthRequired" },
+          "403": { "$ref": "#/components/responses/AccessDenied" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/grant-requests/{id}/approve": {
+      "post": {
+        "operationId": "approveGrantRequest",
+        "x-oa-action": "grant.approve",
+        "description": "Resolve id to an existing grant request from an independently authorized upstream handoff; bind the decision to its exact immutable proposal reference/version, operation (ISSUE or REVOKE), target, beneficiary and terms. Require independently granted R11 approval authority or independently authorized R02/R03 with the exact action, scope and delegated ceiling. SOD-03: the current natural person must be neither requester nor beneficiary; a different account or appointment for the same person does not count. A new decision requires the pending review sequence 0 and appends one immutable approval at sequence 1. Approval records a decision only, not publication, a grant or execution permission.",
+        "parameters": [{ "$ref": "#/components/parameters/GrantRequestId" }, { "$ref": "#/components/parameters/RequestId" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/IfMatch" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApproveGrantRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/DecisionRecorded" },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/AuthRequired" },
+          "403": { "$ref": "#/components/responses/AccessDenied" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/grant-requests/{id}/reject": {
+      "post": {
+        "operationId": "rejectGrantRequest",
+        "x-oa-action": "grant.reject",
+        "description": "Resolve the same trusted handoff and exact proposal as for approval, but require an independent grant.reject authorization for R11 or independently authorized R02/R03; approval permission does not imply rejection permission. Apply the same natural-person requester/beneficiary separation and require a controlled rejection reason. A new decision compares the pending review sequence 0 and appends one immutable rejection at sequence 1. Rejection is terminal for this request version; it can never serve as approvalRef and does not revoke or otherwise change a live grant.",
+        "parameters": [{ "$ref": "#/components/parameters/GrantRequestId" }, { "$ref": "#/components/parameters/RequestId" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/IfMatch" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RejectGrantRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/DecisionRecorded" },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/AuthRequired" },
+          "403": { "$ref": "#/components/responses/AccessDenied" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/grants/{id}/activate": {
+      "post": {
+        "operationId": "activateGrant",
+        "x-oa-action": "grant.activate",
+        "description": "Execute only a trusted ISSUE proposal for the grant id in the path. Resolve the original PM-07 approvalRef through trusted sources to the exact upstream request, proposal and target. Verify the approval was independently authorized when made and remains effective now. Require exact grant.activate authority for R04 or independently authorized R02/R03: current published executor/action, same-company S2, covered purpose and independently approved mandate whose ceiling covers the full issue window. The executor must be a different natural person from requester, beneficiary and approver. Require a currently eligible beneficiary, a currently published target version and an unexpired issue window. New execution requires approved review sequence 1 (server-owned) and absence of the grant under the same tenant write fence; it appends sequence 2 and inserts ACTIVE at row version 0. If-Match and expectedRowVersion are forbidden because there is no existing grant row; the server checks the exact approval/proposal and absence, never updates an existing grant. TX-01 must commit execution journal, grant CAS, epoch advance, critical audit, local Outbox and receipt atomically before success. No event contract or live revocation behavior is claimed.",
+        "parameters": [{ "$ref": "#/components/parameters/GrantId" }, { "$ref": "#/components/parameters/RequestId" }, { "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ActivateGrantRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/GrantActivated" },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/AuthRequired" },
+          "403": { "$ref": "#/components/responses/AccessDenied" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/grants/{id}/revoke": {
+      "post": {
+        "operationId": "revokeGrant",
+        "x-oa-action": "grant.revoke",
+        "description": "Execute only a trusted REVOKE proposal for the grant id in the path; the original issuance approval is not approval to revoke. Require the exact independently authorized, still-effective PM-07 revoke approval and a current independent grant.revoke mandate for R04 or separately authorized R02/R03. Apply the same natural-person separation as issuance, exact action, scope and purpose, and complete denial checks. Verify the retained grant terms and the same historical beneficiary and genuinely current or formerly published target version; departure of the beneficiary or expiry of the original grant window does not block an otherwise authorized revocation. New execution requires approved review sequence 1 (server-owned) and a CAS of the existing ACTIVE grant at the exact row version confirmed by the proposal and the wire precondition (0 in this candidate), to REVOKED at version 1. Append sequence 2 and commit the same TX-01 effects atomically, preserving historical terms and advancing the authorization epoch for real-time refusal of stale authorization. Runtime epoch propagation and cache invalidation are unverified.",
+        "parameters": [{ "$ref": "#/components/parameters/GrantId" }, { "$ref": "#/components/parameters/RequestId" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/IfMatch" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RevokeGrantRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/GrantRevoked" },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/AuthRequired" },
+          "403": { "$ref": "#/components/responses/AccessDenied" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": { "HumanBearer": { "type": "http", "scheme": "bearer" } },
+    "parameters": {
+      "RequestId": { "$ref": "stage03a-identity.json#/components/parameters/RequestId" },
+      "GrantRequestId": { "name": "id", "in": "path", "required": true, "description": "Existing upstream review request lookup only; not a proposal, decision or grant id.", "schema": { "$ref": "#/components/schemas/NonzeroUuid" } },
+      "GrantId": { "name": "id", "in": "path", "required": true, "description": "Target grant lookup only; must match the approved proposal, including planned id for activation. Not the request or approval id.", "schema": { "$ref": "#/components/schemas/NonzeroUuid" } },
+      "IdempotencyKey": { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "$ref": "stage03a-identity.json#/components/schemas/OpaqueId" } },
+      "IfMatch": {
+        "name": "If-Match",
+        "in": "header",
+        "description": "One strong quoted decimal version tag in the safe-integer range, with no wildcard, weak tag, list or leading zeros. Required if expectedRowVersion is absent; if both are sent they must agree or the request is invalid. Compares the review sequence for PM-07 and the existing grant row version for PM-08 revoke. Neither is a proposal/release version or the appointment context version.",
+        "schema": { "type": "string", "pattern": "^\"(0|[1-9][0-9]{0,15})\"(?![\\s\\S])" }
+      }
+    },
+    "headers": { "NoStore": { "schema": { "type": "string", "const": "no-store" } } },
+    "responses": {
+      "DraftCreated": {
+        "description": "Authorized persisted draft reference only, or original draft reference on authorized replay. Not validation-only success, publication, a decision or an effective grant.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DraftResponse" } } }
+      },
+      "DecisionRecorded": {
+        "description": "Authorized committed decision reference only, including on authorized replay. No grant status, execution or effective authorization is asserted.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DecisionResponse" } } }
+      },
+      "GrantActivated": {
+        "description": "Authorized committed activation effect. On replay, this is the original ACTIVE effect at version 0, not a declaration that the grant is still active or usable.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GrantActivatedResponse" } } }
+      },
+      "GrantRevoked": {
+        "description": "Authorized committed revocation effect, including the original effect on authorized replay. No grant terms, subjects or approval evidence are included.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GrantRevokedResponse" } } }
+      },
+      "InvalidRequest": {
+        "description": "INVALID_REQUEST or VALIDATION_FAILED: malformed or unsupported input, including a missing, forbidden or inconsistent version precondition. Do not echo input.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "stage03a-identity.json#/components/schemas/ErrorResponse" } } }
+      },
+      "AuthRequired": {
+        "description": "AUTH_REQUIRED: a verified human credential is required.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "stage03a-identity.json#/components/schemas/ErrorResponse" } } }
+      },
+      "AccessDenied": {
+        "description": "ACCESS_DENIED or CONTEXT_INVALID: no usable current context, action/scope authority, trusted evidence or permitted result projection. Do not distinguish nonexistent, out-of-scope and inaccessible requests, grants, approvals or receipts.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "stage03a-identity.json#/components/schemas/ErrorResponse" } } }
+      },
+      "Conflict": {
+        "description": "VERSION_CONFLICT, IDEMPOTENCY_CONFLICT, POLICY_CONFLICT or SOD_VIOLATION only when safely disclosable after current authorization. Never expose the actual version, identities, stored inputs or prior result in the error.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "stage03a-identity.json#/components/schemas/ErrorResponse" } } }
+      },
+      "Unavailable": {
+        "description": "DEPENDENCY_UNAVAILABLE or AUDIT_UNAVAILABLE: missing trusted source or required durable sink fails closed; no internal details or partial success.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "stage03a-identity.json#/components/schemas/ErrorResponse" } } }
+      }
+    },
+    "schemas": {
+      "NonzeroUuid": {
+        "$ref": "stage03a-identity.json#/components/schemas/Uuid",
+        "minLength": 36,
+        "maxLength": 36,
+        "not": { "const": "00000000-0000-0000-0000-000000000000" }
+      },
+      "ExpectedRowVersion": {
+        "$ref": "stage03a-identity.json#/components/schemas/RowVersion",
+        "description": "Send a non-negative JSON integer token, not a decimal or exponent token. Required unless If-Match is sent. Both must agree. Only the exact admissible effective version can write; authorized stale versions conflict."
+      },
+      "Reason": {
+        "type": "string",
+        "minLength": 1,
+        "not": { "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]" },
+        "description": "External rationale text only, not evidence, approval or an internal reasonRef. Nonblank, no unpaired surrogates; envelope size applies. This is an input-shape check, not admission or persistence by a protected reason service."
+      },
+      "ApprovalRef": {
+        "$ref": "#/components/schemas/NonzeroUuid",
+        "description": "Lookup key for the original independent PM-07 approval, never an approval assertion. Resolve and verify the exact action-appropriate proposal, target, decision and current chain."
+      },
+      "DraftInstant": {
+        "type": "string", "format": "date-time",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})(?![\\s\\S])",
+        "description": "Calendar-checked with an explicit known offset and at most microsecond precision. Year 0000 and unknown offset -00:00 are rejected. The normalized UTC instant must be within years 0001–9999."
+      },
+      "DraftConditions": {
+        "type": "object", "additionalProperties": false,
+        "required": ["purpose", "validFrom", "validTo"],
+        "description": "Candidate wire shape for the supported exact purpose and finite half-open proposal window [validFrom, validTo). The server validates timestamps and checks validFrom < validTo, validTo after current trusted time, and full coverage by the already verified delegation. No arbitrary conditions, wildcards, scripts or expressions.",
+        "properties": {
+          "purpose": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}(?![\\s\\S])" },
+          "validFrom": { "$ref": "#/components/schemas/DraftInstant" },
+          "validTo": { "$ref": "#/components/schemas/DraftInstant" }
+        }
+      },
+      "DraftRequest": {
+        "type": "object", "additionalProperties": false,
+        "required": ["code", "actions", "scope", "conditions"],
+        "description": "Proposal only: candidate wire subset of GrantPolicyDraft. Draft identity, version, kind binding, tenant/company and all capability and delegation evidence come from independent server sources, not these fields. Broader frozen DEL-13 scopes are not implemented by this slice.",
+        "properties": {
+          "code": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}(?![\\s\\S])" },
+          "actions": {
+            "type": "array", "minItems": 1, "maxItems": 7, "uniqueItems": true,
+            "items": { "type": "string", "enum": ["org.create", "org.update", "org.deactivate", "person.create", "account.update", "appointment.create", "appointment.end"] }
+          },
+          "scope": { "type": "string", "const": "COMPANY", "description": "Proposed scope kind only. The server must independently resolve and authorize the current company scope; this value never selects or proves ownership." },
+          "conditions": { "$ref": "#/components/schemas/DraftConditions" }
+        }
+      },
+      "ApproveGrantRequest": {
+        "type": "object", "additionalProperties": false,
+        "properties": {
+          "reason": { "$ref": "#/components/schemas/Reason" },
+          "expectedRowVersion": { "$ref": "#/components/schemas/ExpectedRowVersion" }
+        }
+      },
+      "RejectGrantRequest": {
+        "type": "object", "additionalProperties": false, "required": ["reason"],
+        "properties": {
+          "reason": { "$ref": "#/components/schemas/Reason" },
+          "expectedRowVersion": { "$ref": "#/components/schemas/ExpectedRowVersion" }
+        }
+      },
+      "ActivateGrantRequest": {
+        "type": "object", "additionalProperties": false, "required": ["approvalRef", "reason"],
+        "properties": {
+          "approvalRef": { "$ref": "#/components/schemas/ApprovalRef" },
+          "reason": { "$ref": "#/components/schemas/Reason" }
+        }
+      },
+      "RevokeGrantRequest": {
+        "type": "object", "additionalProperties": false, "required": ["approvalRef", "reason"],
+        "properties": {
+          "approvalRef": { "$ref": "#/components/schemas/ApprovalRef" },
+          "reason": { "$ref": "#/components/schemas/Reason" },
+          "expectedRowVersion": { "$ref": "#/components/schemas/ExpectedRowVersion" }
+        }
+      },
+      "SuccessEnvelope": {
+        "type": "object", "additionalProperties": false, "required": ["requestId", "traceId", "data"],
+        "properties": {
+          "requestId": { "$ref": "stage03a-identity.json#/components/schemas/OpaqueId" },
+          "traceId": { "$ref": "stage03a-identity.json#/components/schemas/Uuid" },
+          "data": { "type": "object" }
+        }
+      },
+      "DraftResponse": {
+        "$ref": "#/components/schemas/SuccessEnvelope",
+        "properties": {
+          "data": {
+            "type": "object", "additionalProperties": false, "required": ["draftId"],
+            "properties": { "draftId": { "$ref": "#/components/schemas/NonzeroUuid" } }
+          }
+        }
+      },
+      "DecisionResponse": {
+        "$ref": "#/components/schemas/SuccessEnvelope",
+        "properties": {
+          "data": {
+            "type": "object", "additionalProperties": false, "required": ["decisionRef"],
+            "properties": { "decisionRef": { "$ref": "#/components/schemas/NonzeroUuid" } }
+          }
+        }
+      },
+      "GrantEffectResponse": {
+        "$ref": "#/components/schemas/SuccessEnvelope",
+        "properties": {
+          "data": {
+            "type": "object", "additionalProperties": false, "required": ["grantId", "rowVersion", "grantState"],
+            "properties": {
+              "grantId": { "$ref": "#/components/schemas/NonzeroUuid" },
+              "rowVersion": { "$ref": "stage03a-identity.json#/components/schemas/RowVersion" },
+              "grantState": { "type": "string", "enum": ["ACTIVE", "REVOKED"] }
+            }
+          }
+        }
+      },
+      "GrantActivatedResponse": {
+        "$ref": "#/components/schemas/GrantEffectResponse",
+        "properties": { "data": { "properties": { "rowVersion": { "const": 0 }, "grantState": { "const": "ACTIVE" } } } }
+      },
+      "GrantRevokedResponse": {
+        "$ref": "#/components/schemas/GrantEffectResponse",
+        "properties": { "data": { "properties": { "rowVersion": { "const": 1 }, "grantState": { "const": "REVOKED" } } } }
+      }
+    }
+  }
+}

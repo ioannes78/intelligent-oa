@@ -1,0 +1,87 @@
+{
+  "keycloakVersion": "26.8.4",
+  "oaPm01": {
+    "issuer": "https://identity.example.invalid/realms/pm01-synthetic",
+    "webOrigin": "https://oa.example.invalid",
+    "humanClientId": "oa-pm01-human",
+    "introspectionClientId": "oa-pm01-introspect",
+    "audience": "oa-pm01-api"
+  },
+  "humanClient": {
+    "clientId": "oa-pm01-human",
+    "enabled": false,
+    "protocol": "openid-connect",
+    "publicClient": true,
+    "standardFlowEnabled": true,
+    "directAccessGrantsEnabled": false,
+    "implicitFlowEnabled": false,
+    "serviceAccountsEnabled": false,
+    "fullScopeAllowed": false,
+    "authorizationServicesEnabled": false,
+    "consentRequired": false,
+    "frontchannelLogout": false,
+    "defaultClientScopes": [],
+    "optionalClientScopes": [],
+    "redirectUris": ["https://oa.example.invalid/oidc/pm01/callback"],
+    "webOrigins": ["https://oa.example.invalid"],
+    "attributes": {
+      "pkce.code.challenge.method": "S256",
+      "client.use.lightweight.access.token.enabled": "false",
+      "post.logout.redirect.uris": "https://oa.example.invalid/oidc/pm01/signed-out",
+      "oauth2.device.authorization.grant.enabled": "false",
+      "oidc.ciba.grant.enabled": "false",
+      "standard.token.exchange.enabled": "false",
+      "use.refresh.tokens": "false"
+    },
+    "protocolMappers": [
+      {
+        "name": "pm01-resource-audience",
+        "protocol": "openid-connect",
+        "protocolMapper": "oidc-audience-mapper",
+        "config": {
+          "included.custom.audience": "oa-pm01-api",
+          "access.token.claim": "true",
+          "id.token.claim": "false",
+          "introspection.token.claim": "true"
+        }
+      },
+      {
+        "name": "pm01-introspection-recipient",
+        "protocol": "openid-connect",
+        "protocolMapper": "oidc-audience-mapper",
+        "config": {
+          "included.custom.audience": "oa-pm01-introspect",
+          "access.token.claim": "true",
+          "id.token.claim": "false",
+          "introspection.token.claim": "true"
+        }
+      }
+    ]
+  },
+  "introspectionClient": {
+    "clientId": "oa-pm01-introspect",
+    "enabled": false,
+    "protocol": "openid-connect",
+    "publicClient": false,
+    "clientAuthenticatorType": "client-secret",
+    "standardFlowEnabled": false,
+    "directAccessGrantsEnabled": false,
+    "implicitFlowEnabled": false,
+    "serviceAccountsEnabled": false,
+    "fullScopeAllowed": false,
+    "authorizationServicesEnabled": false,
+    "consentRequired": false,
+    "frontchannelLogout": false,
+    "defaultClientScopes": [],
+    "optionalClientScopes": [],
+    "redirectUris": [],
+    "webOrigins": [],
+    "attributes": {
+      "oauth2.device.authorization.grant.enabled": "false",
+      "oidc.ciba.grant.enabled": "false",
+      "standard.token.exchange.enabled": "false",
+      "use.refresh.tokens": "false"
+    },
+    "protocolMappers": []
+  }
+}
