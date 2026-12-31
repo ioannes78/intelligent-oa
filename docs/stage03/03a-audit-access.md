@@ -16,7 +16,7 @@
 ## 未注册 HTTP 适配
 
 - [适配](../../apps/oa-server/oa-bootstrap/src/main/java/internal/intelligentoa/bootstrap/pm01/AuditAccessHttp.java) 复用固定人类 Bearer 核验，把查询窗口及分页或审批查找引用和幂等键传给分离的端口。当前端口只在合成测试中提供，没有连接实际内部服务、批准库或运行角色；测试的 202 不代表作业真正排队。
-- GET 只接收固定范围和限定查询键，拒额外或重复参数、请求体与命令头。POST 无查询参数、只接受不超过 4 KiB 的 UTF‑8 JSON，拒重复/额外字段、尾随 JSON、歧义长度、传输和内容编码；时间统一为 UTC 微秒、半开且不超过 31 天。两者均不接受租户、公司、角色或批准修订自报。GET 仅返回固定元数据，POST 202 仅返回作业引用；所有适配结果 `no-store`，无 Location、下载、状态路由或原文。生产没有控制器或 Bean。
+- GET 只接收固定范围和限定查询键，拒额外或重复参数、请求体与命令头。POST 无查询参数、只接受不超过 4 KiB 的 UTF‑8 JSON，拒重复/额外字段、尾随 JSON、歧义长度、传输和内容编码；时间统一为 UTC 微秒、半开且不超过 31 天。两者均不接受租户、公司、角色或批准修订自报。GET 仅返回固定元数据，POST 202 仅返回作业引用；所有适配结果 `no-store`，无 Location、下载、状态路由或原文。[只读控制器](../../apps/oa-server/oa-bootstrap/src/main/java/internal/intelligentoa/bootstrap/pm01/Pm55AuditReadController.java) 默认关闭；显式启用仍需命名鉴权和获批的 R19/S2 读端口，缺读端口返回 503。导出排队接口、Worker 和交付仍无生产注册。
 
 ## 导出命令与重放
 
@@ -38,7 +38,7 @@
 - 以权威当前时点重核原申请人会话、任职、范围、选岗版本及双 epoch；重核精确服务授权、用途、时窗与投影，再重核两项 R19 动作、原批准和资格、修订以及作业可见性。任一缺失、失效或错配均不进入受保护阶段。适配器须按锁顺序稳定可撤权事实，编排把会话、独占尝试、服务授权、人类两项授权、批准、批准者资格和可见性中最早的有效截止传给受保护阶段。受保护阶段须在同一连接按数据库时钟核截止，只暂存一项可回滚效果；随后执行最终消费，任一步未确认恰好一项即回滚；不得用事务开始时点延长已到期的授权，也不把检查结果交给事务外重用。
 - [V015 排队证据谓词](../../db/oa/V015__stage03a_audit_export_queue_proof.sql) 在同租户内只返回布尔值：要求 `QUEUED` 行与 V014 审计的作业、公司、请求账号与任职、策略数字修订及固定成功事件完全匹配。未开放表或函数权限、不返回审计内容。此匹配不证明历史不可篡改、独立锚、已获执行许可，或两行原先同事务提交；执行必须在未写排队数据的新事务里取事实。
 - [JDBC 尝试读取](../../apps/oa-server/oa-audit/src/main/java/internal/intelligentoa/audit/JdbcAuditExportAttempts.java) 先取租户＋作业的非等待事务围栏，再在同一 SQL 语句匹配队列与排队审计；仅在匹配时读取独立租约，精确核服务和认证修订、作业、尝试、状态及区间。该围栏不授予或签发租约，不替代持久独占/CAS，执行编排仍核当前时点。
-- [V016 持久尝试候选](../../db/oa/V016__stage03a_audit_export_attempt.sql) 每租户/作业最多一条短期尝试，绑定服务及其认证修订；[JDBC](../../apps/oa-server/oa-audit/src/main/java/internal/intelligentoa/audit/JdbcAuditExportAttemptStore.java) 只读并锁确切可用行，不签发尝试。最终消费再次核 V015、租约与最早截止，在非等待行锁后用数据库实时时钟按半开区间更新；零行、错误或不确定结果不能提交暂存效果。消费不代表完成导出，不授运行权限。
+- [V016 持久尝试候选](../../db/oa/V016__stage03a_audit_export_attempt.sql) 每租户/作业最多一条短期尝试，绑定服务及其认证修订；[JDBC](../../apps/oa-server/oa-audit/src/main/java/internal/intelligentoa/audit/JdbcAuditExportAttemptStore.java) 用同一已认证服务 ID 与认证修订过滤后才请求行锁，返回后再核租户、作业、尝试、服务和修订；不签发尝试。[V015→V016 交接回归](../../apps/oa-server/oa-audit/src/test/java/internal/intelligentoa/audit/JdbcAuditExportJobsTest.java) 通过 JDBC 代理核当前服务与旧/错误身份只能匹配其自身行，最终消费沿用同组标识及截止；真实行锁竞争与 Worker 仍未验证。最终消费再次核 V015、租约与最早截止，在非等待行锁后用数据库实时时钟按半开区间更新；零行、错误或不确定结果不能提交暂存效果。消费不代表完成导出，不授运行权限。
 - 仍无权威租约签发、服务/会话活性证据、运行角色或生成器。没有真实 Worker、执行授权发放、文件、外部 I/O、下载或交付；后续交付须独立授权和审计。
 
 ## 运行放行前验证

@@ -58,7 +58,26 @@ final class Pm01Authentication {
         return authenticateWithEvidence(bearerToken).session();
     }
 
-    /** Request-local MFA candidate, not an action decision and not returned to the browser. */
+    /** For an already SDK-validated browser session only; no browser path may use the legacy unsigned lab mode. */
+    AuthenticatedSession authenticateBrowser(String accessToken, String expectedIssuer, String expectedSubject,
+                                            String expectedSid, Instant expectedExpiry) {
+        var authentication = bindBrowserAccess(accessToken, expectedIssuer, expectedSubject, expectedSid);
+        if (!authentication.expiry().equals(expectedExpiry)) throw new Failure(AUTH_REQUIRED);
+        return authentication.session();
+    }
+
+    Authentication bindBrowserAccess(String accessToken, String expectedIssuer, String expectedSubject, String expectedSid) {
+        if (signedVerifier.isEmpty() || !issuer.equals(expectedIssuer) || !isText(expectedSubject) || !isText(expectedSid)) {
+            throw new Failure(AUTH_REQUIRED);
+        }
+        var authentication = authenticateWithEvidence(accessToken);
+        if (!expectedSubject.equals(authentication.session().human().subject()) || !expectedSid.equals(authentication.providerSid())) {
+            throw new Failure(AUTH_REQUIRED);
+        }
+        return authentication;
+    }
+
+    /** Request-local evidence, not an action decision and not returned to the browser. */
     Authentication authenticateWithEvidence(String bearerToken) {
         if (bearerToken == null || bearerToken.length() > 16_384 || !BEARER_VALUE.matcher(bearerToken).matches()) {
             throw new Failure(AUTH_REQUIRED);
@@ -76,7 +95,7 @@ final class Pm01Authentication {
         var session = new AuthenticatedSession(new VerifiedHuman(issuer, active.subject()), sessionKey(issuer, active.subject(), active.sid()));
         var mfa = signed.flatMap(token -> Pm01MfaEvidencePolicy
                 .selectFromVerifiedSignedAccessTokenAndLiveIntrospection(token, claims, observedAt));
-        return new Authentication(session, mfa);
+        return new Authentication(session, mfa, active.sid(), active.expiry());
     }
 
     private TokenIdentity signedIdentity(Map<String, Object> claims, Instant now) {
@@ -101,7 +120,10 @@ final class Pm01Authentication {
         return new TokenIdentity(subject, sid, audiences, expiry);
     }
 
-    record Authentication(AuthenticatedSession session, Optional<Pm01MfaEvidencePolicy.VerifiedEvidence> mfa) {}
+    record Authentication(AuthenticatedSession session, Optional<Pm01MfaEvidencePolicy.VerifiedEvidence> mfa,
+                          String providerSid, Instant expiry) {
+        @Override public String toString() { return "PM-01 authentication evidence (protected)"; }
+    }
     private record TokenIdentity(String subject, String sid, Set<String> audiences, Instant expiry) {}
 
     private Map<String, Object> introspect(String bearerToken) {

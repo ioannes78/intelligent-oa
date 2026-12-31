@@ -20,22 +20,25 @@ final class JdbcAuditExportAttemptStore implements Leases, AuditExportExecution.
                    state, available_from, available_until
               from ops.audit_export_attempt
              where tenant_id = iam.current_tenant() and tenant_id = ?::uuid and job_id = ?::uuid
-               and attempt_id = ?::uuid and state = 'AVAILABLE'
+               and attempt_id = ?::uuid and service_id = ?::uuid and authentication_revision = ?::uuid
+               and state = 'AVAILABLE'
              for update nowait
             """;
     private static final String CONSUME = """
             select ops.consume_audit_export_attempt(?::uuid, ?::uuid, ?::uuid, ?::uuid, ?::uuid, ?::timestamptz)
             """;
 
-    @Override public Lease readLocked(Connection c, UUID tenant, UUID job, UUID attempt) throws SQLException {
-        check(c, tenant, job, attempt);
+    @Override public Lease readLocked(Connection c, VerifiedWorker worker, UUID job, UUID attempt) throws SQLException {
+        check(c, worker, job, attempt);
+        // Match the already-authenticated worker in SQL before a durable row lock is taken.
         try (var q = c.prepareStatement(READ)) {
-            q.setObject(1, tenant); q.setObject(2, job); q.setObject(3, attempt);
+            q.setObject(1, worker.tenant()); q.setObject(2, job); q.setObject(3, attempt);
+            q.setObject(4, worker.service()); q.setObject(5, worker.authenticationRevision());
             try (var r = q.executeQuery()) {
                 if (!r.next()) return null;
-                if (!tenant.equals(uuid(r, "tenant_id")) || !job.equals(uuid(r, "job_id"))
+                var storedWorker = new VerifiedWorker(uuid(r, "tenant_id"), uuid(r, "service_id"), uuid(r, "authentication_revision"));
+                if (!worker.equals(storedWorker) || !job.equals(uuid(r, "job_id"))
                         || !attempt.equals(uuid(r, "attempt_id")) || !"AVAILABLE".equals(r.getString("state"))) throw invalid();
-                var worker = new VerifiedWorker(tenant, uuid(r, "service_id"), uuid(r, "authentication_revision"));
                 var from = instant(r, "available_from"); var until = instant(r, "available_until");
                 if (!from.isBefore(until) || java.time.Duration.between(from, until).compareTo(java.time.Duration.ofSeconds(300)) > 0
                         || r.next()) throw invalid();
@@ -45,8 +48,8 @@ final class JdbcAuditExportAttemptStore implements Leases, AuditExportExecution.
     }
 
     @Override public int consume(Connection c, VerifiedWorker worker, UUID job, UUID attempt, Instant deadline) throws SQLException {
-        if (worker == null || !id(worker.service()) || !id(worker.authenticationRevision()) || !timestamp(deadline)) throw invalid();
-        check(c, worker.tenant(), job, attempt);
+        if (!timestamp(deadline)) throw invalid();
+        check(c, worker, job, attempt);
         try (var q = c.prepareStatement(CONSUME)) {
             q.setObject(1, worker.tenant()); q.setObject(2, job); q.setObject(3, attempt);
             q.setObject(4, worker.service()); q.setObject(5, worker.authenticationRevision());
@@ -60,9 +63,10 @@ final class JdbcAuditExportAttemptStore implements Leases, AuditExportExecution.
         }
     }
 
-    private static void check(Connection c, UUID tenant, UUID job, UUID attempt) throws SQLException {
+    private static void check(Connection c, VerifiedWorker worker, UUID job, UUID attempt) throws SQLException {
         if (c == null || c.getAutoCommit() || c.getTransactionIsolation() != Connection.TRANSACTION_READ_COMMITTED
-                || !id(tenant) || !id(job) || !id(attempt)) throw invalid();
+                || worker == null || !id(worker.tenant()) || !id(worker.service()) || !id(worker.authenticationRevision())
+                || !id(job) || !id(attempt)) throw invalid();
     }
     private static UUID uuid(ResultSet r, String col) throws SQLException {
         var value = r.getObject(col, UUID.class);

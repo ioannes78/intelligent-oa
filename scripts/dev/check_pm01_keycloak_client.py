@@ -115,7 +115,10 @@ def expected_clients(policy):
             "post.logout.redirect.uris": origin + LOGOUT_RETURN,
         },
         "protocolMappers": [audience_mapper("pm01-resource-audience", audience),
-                            audience_mapper("pm01-introspection-recipient", introspection_id)],
+                            audience_mapper("pm01-introspection-recipient", introspection_id),
+                            {"name": "pm01-stable-subject", "protocol": "openid-connect",
+                             "protocolMapper": "oidc-sub-mapper",
+                             "config": {"access.token.claim": "true", "introspection.token.claim": "true"}}],
     }
     introspection = {
         **common, "clientId": introspection_id, "publicClient": False, "standardFlowEnabled": False,

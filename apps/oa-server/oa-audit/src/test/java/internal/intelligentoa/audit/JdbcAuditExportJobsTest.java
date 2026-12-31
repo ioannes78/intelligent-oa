@@ -112,9 +112,9 @@ final class JdbcAuditExportJobsTest {
     @Test void executionRequiresSameSnapshotQueueAuditPredicateThenExactLockedLease() throws SQLException {
         var jdbc = new Jdbc(); jdbc.rows = List.of(row());
         var worker = new AuditExportExecution.VerifiedWorker(id(1), id(40), id(41));
-        var reader = new JdbcAuditExportAttempts((c, tenant, job, attempt) -> {
+        var reader = new JdbcAuditExportAttempts((c, authenticatedWorker, job, attempt) -> {
             assertSame(jdbc.connection, c); assertEquals(List.of("lock", "find"), jdbc.calls);
-            assertEquals(id(1), tenant); assertEquals(EFFECT.jobId(), job); assertEquals(id(42), attempt);
+            assertEquals(worker, authenticatedWorker); assertEquals(EFFECT.jobId(), job); assertEquals(id(42), attempt);
             return new JdbcAuditExportAttempts.Lease(worker, job, attempt, JdbcAuditExportAttempts.State.AVAILABLE, FROM, TO);
         });
         var found = reader.lock(jdbc.connection, worker, EFFECT.jobId(), id(42));
@@ -169,19 +169,51 @@ final class JdbcAuditExportJobsTest {
     @Test void persistentAttemptReadUsesExactNowaitLockAndValidatesTheTuple() throws SQLException {
         var jdbc = new Jdbc(); var store = new JdbcAuditExportAttemptStore();
         var worker = new AuditExportExecution.VerifiedWorker(id(1), id(40), id(41));
-        var row = new HashMap<String, Object>(Map.of("tenant_id", id(1), "job_id", id(16), "attempt_id", id(42),
-                "service_id", id(40), "authentication_revision", id(41), "state", "AVAILABLE",
-                "available_from", FROM.atOffset(ZoneOffset.UTC), "available_until", TO.atOffset(ZoneOffset.UTC)));
-        jdbc.rows = List.of(row);
+        var lease = leaseRow();
+        jdbc.rows = List.of(lease);
         assertEquals(new JdbcAuditExportAttempts.Lease(worker, id(16), id(42), JdbcAuditExportAttempts.State.AVAILABLE, FROM, TO),
-                store.readLocked(jdbc.connection, id(1), id(16), id(42)));
+                store.readLocked(jdbc.connection, worker, id(16), id(42)));
         assertTrue(jdbc.sql.getLast().contains("for update nowait"));
-        assertEquals(Map.of(1, id(1), 2, id(16), 3, id(42)), jdbc.binds.getLast());
-        row.put("available_until", FROM.plusSeconds(301).atOffset(ZoneOffset.UTC));
-        assertThrows(SQLException.class, () -> store.readLocked(jdbc.connection, id(1), id(16), id(42)));
-        row.put("available_until", TO.atOffset(ZoneOffset.UTC)); row.put("tenant_id", id(99));
-        assertThrows(SQLException.class, () -> store.readLocked(jdbc.connection, id(1), id(16), id(42)));
-        jdbc.rows = List.of(); assertNull(store.readLocked(jdbc.connection, id(1), id(16), id(42)));
+        assertEquals(Map.of(1, id(1), 2, id(16), 3, id(42), 4, id(40), 5, id(41)), jdbc.binds.getLast());
+        for (var column : List.of("tenant_id", "job_id", "attempt_id", "service_id", "authentication_revision")) {
+            var previous = lease.put(column, id(99));
+            assertThrows(SQLException.class, () -> store.readLocked(jdbc.connection, worker, id(16), id(42)), column);
+            lease.put(column, previous);
+        }
+        lease.put("available_until", FROM.plusSeconds(301).atOffset(ZoneOffset.UTC));
+        assertThrows(SQLException.class, () -> store.readLocked(jdbc.connection, worker, id(16), id(42)));
+        lease.put("available_until", TO.atOffset(ZoneOffset.UTC));
+        jdbc.rows = List.of(lease, lease);
+        assertThrows(SQLException.class, () -> store.readLocked(jdbc.connection, worker, id(16), id(42)));
+        jdbc.rows = List.of(); assertNull(store.readLocked(jdbc.connection, worker, id(16), id(42)));
+    }
+
+    @Test void provedQueueHandsOffOnlyToTheExactPersistedWorkerAndRevision() throws SQLException {
+        var worker = new AuditExportExecution.VerifiedWorker(id(1), id(40), id(41));
+        var job = EFFECT.jobId(); var attempt = id(42);
+        for (var submitted : List.of(worker,
+                new AuditExportExecution.VerifiedWorker(id(1), id(99), worker.authenticationRevision()),
+                new AuditExportExecution.VerifiedWorker(id(1), worker.service(), id(99)))) {
+            var jdbc = new Jdbc(); jdbc.rows = List.of(row()); jdbc.persistedLease = leaseRow();
+            var store = new JdbcAuditExportAttemptStore();
+            var result = new JdbcAuditExportAttempts(store).lock(jdbc.connection, submitted, job, attempt);
+            assertEquals(List.of("lock", "find", "lease"), jdbc.calls);
+            assertTrue(jdbc.sql.get(1).contains("ops.has_audit_export_queue_proof(tenant_id, id)"));
+            var tuple = Map.of(1, submitted.tenant(), 2, job, 3, attempt, 4, submitted.service(), 5, submitted.authenticationRevision());
+            assertEquals(tuple, jdbc.binds.getLast());
+            if (worker.equals(submitted)) {
+                assertEquals(new AuditExportExecution.Attempt(attempt, worker, EFFECT, FROM, TO), result);
+                // Exercise the existing SQL consumer's binding, not the intervening authorization or protected phase.
+                jdbc.rows = List.of(Map.of("scalar", 1));
+                var deadline = TO.minusSeconds(1);
+                assertEquals(1, store.consume(jdbc.connection, submitted, job, attempt, deadline));
+                var withDeadline = new HashMap<Integer, Object>(tuple);
+                withDeadline.put(6, deadline.atOffset(ZoneOffset.UTC));
+                assertEquals(withDeadline, jdbc.binds.getLast());
+            } else {
+                assertNull(result);
+            }
+        }
     }
 
     @Test void consumeBindsWorkerRevisionAndAbsoluteDeadlineAndAcceptsOnlyScalarZeroOrOne() throws SQLException {
@@ -216,11 +248,18 @@ final class JdbcAuditExportJobsTest {
                 Map.entry("command_key", KEY), Map.entry("status", "QUEUED"), Map.entry("export_policy_revision", 25L)));
     }
 
+    private static Map<String, Object> leaseRow() {
+        return new HashMap<>(Map.of("tenant_id", id(1), "job_id", id(16), "attempt_id", id(42),
+                "service_id", id(40), "authentication_revision", id(41), "state", "AVAILABLE",
+                "available_from", FROM.atOffset(ZoneOffset.UTC), "available_until", TO.atOffset(ZoneOffset.UTC)));
+    }
+
     private static final class Jdbc {
         final Connection connection = proxy(Connection.class, this::connection);
         final List<String> calls = new ArrayList<>(), sql = new ArrayList<>();
         final List<Map<Integer, Object>> binds = new ArrayList<>();
         List<Map<String, Object>> lockRows = List.of(Map.of("locked", true)), rows = List.of();
+        Map<String, Object> persistedLease;
         boolean auto;
         int isolation = Connection.TRANSACTION_READ_COMMITTED, updated = 1;
         SQLException insertFailure;
@@ -233,15 +272,32 @@ final class JdbcAuditExportJobsTest {
             };
         }
         PreparedStatement query(String statement) {
-            var type = statement.contains("pg_try_advisory_xact_lock") ? "lock" : statement.startsWith("insert into") ? "insert" : "find";
+            var type = statement.contains("pg_try_advisory_xact_lock") ? "lock" : statement.startsWith("insert into") ? "insert"
+                    : statement.contains("from ops.audit_export_attempt") ? "lease" : "find";
             var bindings = new HashMap<Integer, Object>(); calls.add(type); binds.add(bindings); sql.add(statement);
             return proxy(PreparedStatement.class, (p, m, a) -> switch (m.getName()) {
                 case "setLong", "setString", "setObject" -> { bindings.put((Integer) a[0], a[1]); yield null; }
-                case "executeQuery" -> result(type.equals("lock") ? lockRows : rows);
+                case "executeQuery" -> result(switch (type) {
+                    case "lock" -> lockRows;
+                    case "lease" -> leaseRows(statement, bindings);
+                    default -> rows;
+                });
                 case "executeUpdate" -> { if (insertFailure != null) throw insertFailure; yield updated; }
                 case "close" -> null;
                 default -> throw new AssertionError(m.getName());
             });
+        }
+        List<Map<String, Object>> leaseRows(String statement, Map<Integer, Object> bindings) {
+            if (persistedLease == null) return rows; // Allow deliberately malformed driver results in adapter tests.
+            var sql = statement.replaceAll("\\s+", " ");
+            assertTrue(sql.contains("and attempt_id = ?::uuid and service_id = ?::uuid and authentication_revision = ?::uuid"
+                    + " and state = 'AVAILABLE' for update nowait"));
+            // Model the equality predicates before returning a lockable row, not database locking or CAS itself.
+            var columns = List.of("tenant_id", "job_id", "attempt_id", "service_id", "authentication_revision");
+            for (int i = 0; i < columns.size(); i++) {
+                if (!persistedLease.get(columns.get(i)).equals(bindings.get(i + 1))) return List.of();
+            }
+            return "AVAILABLE".equals(persistedLease.get("state")) ? List.of(persistedLease) : List.of();
         }
         ResultSet result(List<Map<String, Object>> result) {
             var at = new int[]{-1}; var wasNull = new boolean[1];

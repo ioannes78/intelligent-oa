@@ -78,9 +78,11 @@ class Stage03aBuildTests(unittest.TestCase):
         self.assertIn('--offline', ci[0])
         self.assertIn('--ignore-scripts', ci[0])
         self.assertEqual(['npm', 'run', 'build'], web[0])
-        self.assertEqual(['node', '--test', 'tests/pm01.test.mjs', 'tests/pm01-session.test.mjs'], web_tests[0])
+        self.assertEqual(['node', '--test', 'tests/pm01.test.mjs', 'tests/pm01-session.test.mjs',
+                          'tests/pm01-page.test.mjs', 'tests/pm01-web-session.test.mjs'], web_tests[0])
         self.assertEqual(self.run / 'web', web_tests[1])
         self.assertTrue((self.run / 'web/tests/pm01-session.test.mjs').is_file())
+        self.assertTrue((self.run / 'web/tests/pm01-web-session.test.mjs').is_file())
         self.assertEqual('true', web[2]['npm_config_offline'])
         self.assertNotIn('NPM_TOKEN', ci[2])
         self.assertNotIn('MAVEN_ARGS', mvn[2])

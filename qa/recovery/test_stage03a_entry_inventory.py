@@ -93,6 +93,7 @@ class EntryInventoryTest(unittest.TestCase):
             self.assertIs(scoped[name], False)
         self.assertEqual("NOT-RUN", scoped["service_integration"])
         self.assertEqual("NOT-RUN", scoped["pm01_web_browser_integration"])
+        self.assertEqual("NOT-RUN", scoped["pm01_pooled_db_integration"])
         self.assertEqual("BLOCKED", state["gates"]["C-OCI-01"])
         self.assertIn("PRODUCT-ACCEPTANCE-NOT-RUN", state["gates"]["G3"])
 

@@ -14,8 +14,12 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
 import javax.sql.DataSource;
@@ -105,6 +109,27 @@ final class AuditExportExecutionTest {
         }
     }
 
+    @Test void jdbcConsumeAtExclusiveDeadlineRollsBackEvenWhileLeaseIsStillActive() {
+        var deadline = AT.plusSeconds(10);
+        for (var atDeadline : List.of(false, true)) {
+            var f = new Fixture();
+            f.eligibilityUntil = deadline;
+            f.consumeDbTime = atDeadline ? deadline : deadline.minusNanos(1_000);
+            if (atDeadline) {
+                var error = assertThrows(Failure.class, f::run);
+                assertEquals(DEPENDENCY_UNAVAILABLE, error.code());
+                assertNull(error.getCause());
+            } else {
+                f.run();
+            }
+            assertEquals(deadline, f.stageDeadline);
+            assertEquals(List.of("attempt", "human", "worker", "READ", "EXPORT", "approval", "visibility",
+                    "stage", "consume", "jdbc-consume", atDeadline ? "rollback" : "commit"), f.steps);
+            assertEquals(!atDeadline, f.consumed);
+            assertFalse(f.staged);
+        }
+    }
+
     private static void denied(Fixture f) {
         var ex = assertThrows(Failure.class, f::run); assertEquals(ACCESS_DENIED, ex.code()); assertNull(ex.getCause());
         assertFalse(f.steps.contains("stage"));
@@ -124,7 +149,8 @@ final class AuditExportExecutionTest {
         ApprovalState approvalState = ApprovalState.APPROVED;
         Decision visibility = Decision.ALLOW;
         LiveRequester human = new LiveRequester(CURRENT, AT, HI);
-        Instant eligibilityUntil = HI, stageDeadline;
+        Instant eligibilityUntil = HI, stageDeadline, consumeDbTime;
+        final JdbcAuditExportAttemptStore attemptStore = new JdbcAuditExportAttemptStore();
         UnaryOperator<Attempt> attempt = a -> a;
         UnaryOperator<WorkerPermission> permission = p -> p;
         final AuditExportExecution service = new AuditExportExecution(new TenantTransactions(proxy(DataSource.class, (p,m,a) -> c)),
@@ -138,6 +164,7 @@ final class AuditExportExecutionTest {
                  (conn, worker, j, a, deadline) -> {
                      hit(conn, "consume"); assertTrue(staged); assertEquals(WORKER, worker); assertEquals(JOB, j);
                      assertEquals(ATTEMPT, a); assertEquals(stageDeadline, deadline);
+                     if (consumeDbTime != null) return attemptStore.consume(conn, worker, j, a, deadline);
                      if (consumeResult == -1) throw new SQLException("synthetic consumption failure");
                      spent = consumeResult == 1;
                      return consumeResult;
@@ -163,7 +190,8 @@ final class AuditExportExecutionTest {
                 case "getAutoCommit" -> auto;
                 case "setAutoCommit" -> { auto = (boolean)a[0]; yield null; }
                 case "getTransactionIsolation" -> Connection.TRANSACTION_READ_COMMITTED;
-                case "prepareStatement" -> proxy(PreparedStatement.class, (q, method, args) -> switch (method.getName()) {
+                case "prepareStatement" -> ((String) a[0]).contains("ops.consume_audit_export_attempt(")
+                        ? consumeStatement() : proxy(PreparedStatement.class, (q, method, args) -> switch (method.getName()) {
                     case "setString", "close" -> null;
                     case "execute" -> true;
                     case "executeQuery" -> proxy(ResultSet.class, (r, rm, ra) -> switch (rm.getName()) {
@@ -178,6 +206,31 @@ final class AuditExportExecutionTest {
                 case "close" -> { auto = true; yield null; }
                 default -> throw new AssertionError(m.getName());
             };
+        }
+        PreparedStatement consumeStatement() {
+            var binds = new HashMap<Integer, Object>();
+            return proxy(PreparedStatement.class, (q, method, args) -> switch (method.getName()) {
+                case "setObject" -> { binds.put((Integer) args[0], args[1]); yield null; }
+                case "executeQuery" -> {
+                    hit(c, "jdbc-consume");
+                    assertTrue(staged);
+                    assertEquals(Map.of(1, WORKER.tenant(), 2, JOB, 3, ATTEMPT, 4, WORKER.service(),
+                            5, WORKER.authenticationRevision(), 6, eligibilityUntil.atOffset(ZoneOffset.UTC)), binds);
+                    // Model only the exclusive-time scalar response; this proxy does not run the SQL.
+                    var boundDeadline = ((OffsetDateTime) binds.get(6)).toInstant();
+                    spent = consumeDbTime.isBefore(boundDeadline);
+                    var rows = new int[]{1};
+                    yield proxy(ResultSet.class, (r, rm, ra) -> switch (rm.getName()) {
+                        case "next" -> rows[0]-- > 0;
+                        case "getInt" -> spent ? 1 : 0;
+                        case "wasNull" -> false;
+                        case "close" -> null;
+                        default -> throw new AssertionError(rm.getName());
+                    });
+                }
+                case "close" -> null;
+                default -> throw new AssertionError(method.getName());
+            });
         }
     }
 }

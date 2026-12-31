@@ -87,9 +87,25 @@ export interface Pm01Client {
   ): Promise<Pm01Result<Pm01Context>>
 }
 
+export interface SameOriginPm01Client {
+  readProfile(options?: Pm01RequestOptions): Promise<Pm01Result<Pm01Profile>>
+  switchContext(command: Pm01SwitchCommand, options?: Pm01RequestOptions): Promise<Pm01Result<Pm01Context>>
+}
+
+export interface SameOriginPm01Config {
+  /** Server-confirmed local session marker for this login; not proof of authentication or permission. */
+  readonly confirmedSessionMarker: string
+  /** CSRF value from the trusted session bridge, required for POST; never supplied by user input or URL. */
+  readonly trustedCsrfToken?: string
+}
+
 const profilePath = '/api/v1/me'
 const contextPath = '/api/v1/me/context'
-type Pm01Path = typeof profilePath | typeof contextPath
+// Reserved technical bridge paths, not new business commands or registered routes in this client.
+const cookieProfilePath = '/oidc/pm01/me'
+const cookieContextPath = '/oidc/pm01/me/context'
+type Pm01Path = typeof profilePath | typeof contextPath | typeof cookieProfilePath | typeof cookieContextPath
+type RequestAuth = { kind: 'bearer'; token: string } | ({ kind: 'cookie' } & Partial<SameOriginPm01Config>)
 const requestTimeoutMs = 10_000
 // These caps leave room for fully escaped Unicode names in the controller's JSON projection.
 const profileByteLimit = 640 * 1024
@@ -98,42 +114,92 @@ const errorByteLimit = 4 * 1024
 const opaqueId = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const bearer = /^[A-Za-z0-9._~+/-]+=*$/
+const sessionMarker = /^(?!0{32}$)[0-9a-f]{32}$/
+const csrfToken = /^[A-Za-z0-9_-]{1,256}$/
 const jsonContentType = /^application\/json(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?$/i
+const browserFetch: typeof fetch = (url, init) => globalThis.fetch(url, init)
 
 /** Defaults to browser Fetch. An injected fetch implementation must be trusted and honor RequestInit. */
-export function createPm01Client(fetcher: typeof fetch = (url, init) => globalThis.fetch(url, init)): Pm01Client {
+export function createPm01Client(fetcher: typeof fetch = browserFetch): Pm01Client {
   return {
     readProfile(accessToken, options) {
-      return request(fetcher, profilePath, accessToken, options, isProfile)
+      return request(fetcher, profilePath, { kind: 'bearer', token: accessToken }, options, isProfile)
     },
-    async switchContext(accessToken, command, options) {
-      const { appointmentId, expectedRowVersion, idempotencyKey } = command ?? {}
-      if (!valid(appointmentId, uuid) || !isVersion(expectedRowVersion) || !valid(idempotencyKey, opaqueId)) {
-        return localFailure('invalid-input')
-      }
-      return request(fetcher, contextPath, accessToken, options,
-        (value): value is Pm01Context => hasFields(value, 'context', 'rowVersion')
-          && isAppointment(value.context)
-          && value.context.appointmentId.toLowerCase() === appointmentId.toLowerCase()
-          && isVersion(value.rowVersion) && value.rowVersion === expectedRowVersion + 1,
-        { appointmentId, expectedRowVersion, idempotencyKey },
-      )
+    switchContext(accessToken, command, options) {
+      return switchRequest(fetcher, contextPath, { kind: 'bearer', token: accessToken }, command, options)
     },
   }
+}
+
+/** Unwired cookie transport, bound to one confirmed local session. No OAuth credentials enter this API.
+ * Create a new client when that session or its CSRF value changes. The server must verify both the session
+ * binding and CSRF; these headers are not authentication. Any injected Fetch must enforce RequestInit.
+ */
+export function createSameOriginPm01Client(config: SameOriginPm01Config, fetcher: typeof fetch = browserFetch): SameOriginPm01Client {
+  const auth: RequestAuth = {
+    kind: 'cookie', confirmedSessionMarker: config?.confirmedSessionMarker, trustedCsrfToken: config?.trustedCsrfToken,
+  }
+  return {
+    readProfile(options) {
+      return request(fetcher, cookieProfilePath, auth, options, isProfile)
+    },
+    switchContext(command, options) {
+      return switchRequest(fetcher, cookieContextPath, auth, command, options)
+    },
+  }
+}
+
+async function switchRequest(
+  fetcher: typeof fetch,
+  path: typeof contextPath | typeof cookieContextPath,
+  auth: RequestAuth,
+  command: Pm01SwitchCommand,
+  options: Pm01RequestOptions | undefined,
+): Promise<Pm01Result<Pm01Context>> {
+  const { appointmentId, expectedRowVersion, idempotencyKey } = command ?? {}
+  if (!valid(appointmentId, uuid) || !isVersion(expectedRowVersion) || !valid(idempotencyKey, opaqueId)) {
+    return localFailure('invalid-input')
+  }
+  return request(fetcher, path, auth, options,
+    (value): value is Pm01Context => hasFields(value, 'context', 'rowVersion')
+      && isAppointment(value.context)
+      && value.context.appointmentId.toLowerCase() === appointmentId.toLowerCase()
+      && isVersion(value.rowVersion) && value.rowVersion === expectedRowVersion + 1,
+    { appointmentId, expectedRowVersion, idempotencyKey },
+  )
 }
 
 async function request<T>(
   fetcher: typeof fetch,
   path: Pm01Path,
-  token: string,
+  auth: RequestAuth,
   options: Pm01RequestOptions | undefined,
   isData: (value: unknown) => value is T,
   command?: Pm01SwitchCommand,
 ): Promise<Pm01Result<T>> {
   const { requestId, signal: callerSignal } = options ?? {}
-  if (typeof token !== 'string' || token.length > 16_384 || !bearer.test(token)
-    || (requestId !== undefined && (!valid(requestId, opaqueId) || containsCredential(requestId, token)))
-    || (command && (containsCredential(command.idempotencyKey, token) || containsCredential(command.appointmentId, token)))) {
+  let authHeaders: Record<string, string>
+  let protectedValues: string[]
+  if (auth.kind === 'bearer') {
+    const { token } = auth
+    if (typeof token !== 'string' || token.length > 16_384 || !bearer.test(token)) return localFailure('invalid-input')
+    authHeaders = { Authorization: `Bearer ${token}` }
+    protectedValues = [token]
+  } else {
+    const { confirmedSessionMarker, trustedCsrfToken } = auth
+    if (!valid(confirmedSessionMarker, sessionMarker)) return localFailure('invalid-input')
+    authHeaders = { 'X-OA-Web-Session': confirmedSessionMarker }
+    protectedValues = [confirmedSessionMarker]
+    const validCsrf = valid(trustedCsrfToken, csrfToken) && trustedCsrfToken !== confirmedSessionMarker
+    if (validCsrf) protectedValues.push(trustedCsrfToken)
+    if (command) {
+      if (!validCsrf) return localFailure('invalid-input')
+      authHeaders['X-CSRF-TOKEN'] = trustedCsrfToken
+    }
+  }
+  const echoesProtectedValue = (value: unknown) => protectedValues.some(secret => hasCredential(value, secret))
+  if ((requestId !== undefined && (!valid(requestId, opaqueId) || echoesProtectedValue(requestId)))
+    || (command && (echoesProtectedValue(command.idempotencyKey) || echoesProtectedValue(command.appointmentId)))) {
     return localFailure('invalid-input')
   }
   if (callerSignal?.aborted) return localFailure('cancelled')
@@ -143,7 +209,7 @@ async function request<T>(
   const interrupted = () => callerSignal?.aborted ? localFailure('cancelled') : localFailure('timeout')
   let response: Response | undefined
   try {
-    const headers = new Headers({ Accept: 'application/json', Authorization: `Bearer ${token}` })
+    const headers = new Headers({ Accept: 'application/json', ...authHeaders })
     if (requestId !== undefined) headers.set('X-Request-Id', requestId)
     let body: string | undefined
     if (command) {
@@ -154,7 +220,8 @@ async function request<T>(
     }
     response = await fetcher(path, {
       method: command ? 'POST' : 'GET', headers, body, signal,
-      mode: 'same-origin', credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
+      mode: 'same-origin', credentials: auth.kind === 'cookie' ? 'same-origin' : 'omit',
+      redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
     })
     if (signal.aborted) return interrupted()
     const { status } = response
@@ -162,7 +229,7 @@ async function request<T>(
       return localFailure('invalid-response')
     }
 
-    const limit = status !== 200 ? errorByteLimit : path === profilePath ? profileByteLimit : contextByteLimit
+    const limit = status !== 200 ? errorByteLimit : command ? contextByteLimit : profileByteLimit
     const payload = await readJson(response, limit, signal)
     if (signal.aborted) return interrupted()
     if (!hasFields(payload, 'requestId', 'traceId', status === 200 ? 'data' : 'error')
@@ -172,12 +239,12 @@ async function request<T>(
     }
     const correlation = { requestId: payload.requestId, traceId: payload.traceId }
     if (status === 200) {
-      if (!isData(payload.data) || hasCredential(payload, token)) return localFailure('invalid-response')
+      if (!isData(payload.data) || echoesProtectedValue(payload)) return localFailure('invalid-response')
       return { ok: true, ...correlation, data: payload.data }
     }
-    return hasCredential(correlation, token)
+    return echoesProtectedValue(correlation)
       ? localFailure('invalid-response')
-      : parseServerError(payload.error, status, path, correlation)
+      : parseServerError(payload.error, status, command !== undefined, correlation)
   } catch {
     // Never expose exception text, an abort reason, headers, or a raw response.
     return signal.aborted ? interrupted() : localFailure(response ? 'invalid-response' : 'network')
@@ -256,13 +323,13 @@ function strictJson(text: string): unknown {
   return JSON.parse(text)
 }
 
-function parseServerError(error: unknown, status: number, path: Pm01Path, ids: Correlation): Pm01Result<never> {
+function parseServerError(error: unknown, status: number, switching: boolean, ids: Correlation): Pm01Result<never> {
   if (!hasFields(error, 'code', 'safeMessage', 'retryable') || typeof error.code !== 'string'
     || !Object.hasOwn(serverErrors, error.code)) return localFailure('invalid-response')
   const code = error.code as Pm01ServerErrorCode
   const [expectedStatus, message, retryable] = serverErrors[code]
   if (status !== expectedStatus || error.safeMessage !== message || error.retryable !== retryable
-    || (path === profilePath && (code === 'VERSION_CONFLICT' || code === 'IDEMPOTENCY_CONFLICT'))) {
+    || (!switching && (code === 'VERSION_CONFLICT' || code === 'IDEMPOTENCY_CONFLICT'))) {
     return localFailure('invalid-response')
   }
   return { ok: false, error: { kind: 'server', ...ids, status: expectedStatus, code, message, retryable } }

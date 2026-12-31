@@ -1,0 +1,207 @@
+package internal.intelligentoa.bootstrap.pm01;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+import internal.intelligentoa.common.ApiProtocol.ErrorCode;
+import internal.intelligentoa.common.ApiProtocol.Failure;
+import internal.intelligentoa.identity.IdentityContextService.AuthenticatedSession;
+import internal.intelligentoa.organization.DirectoryReadPort;
+import internal.intelligentoa.organization.DirectoryReadPort.Entry;
+import internal.intelligentoa.organization.DirectoryReadPort.Kind;
+import internal.intelligentoa.organization.DirectoryReadPort.Page;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.BeansException;
+import org.springframework.context.annotation.ComponentScan;
+import org.springframework.context.annotation.FilterType;
+import org.springframework.core.env.MapPropertySource;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockServletContext;
+import org.springframework.security.oauth2.core.DefaultOAuth2AuthenticatedPrincipal;
+import org.springframework.security.oauth2.server.resource.introspection.BadOpaqueTokenException;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
+import org.springframework.web.servlet.config.annotation.EnableWebMvc;
+import tools.jackson.databind.json.JsonMapper;
+
+class DirectoryOrgReadControllerTest {
+    private static final String ORGS = "/api/v1/orgs", PEOPLE = "/api/v1/people";
+    private static final String FLAG = "oa.directory.org-read.enabled";
+    private static final String AUTH = "Bearer synthetic-active";
+    private static final String ISSUER = "https://issuer.example.invalid/realms/synthetic";
+    private static final String INTERNAL = "synthetic-private-diagnostic";
+    private static final String CURSOR = "a".repeat(32);
+    private static final UUID DEPARTMENT = new UUID(0, 1);
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    @Test void disabledAndUnsetDoNotRegisterOrAttestEvenWithAProvider() throws Exception {
+        for (Map<String, Object> properties : List.of(Map.<String, Object>of(), Map.<String, Object>of(FLAG, "false"))) {
+            try (var context = context(properties)) {
+                singleton(context, "testRuntime", (DirectoryOrgReadRuntime) () -> fail("Attestation called while disabled"));
+                context.refresh();
+                assertTrue(context.getBeansOfType(DirectoryOrgReadController.class).isEmpty());
+                var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+                assertEquals(404, mvc.perform(get(ORGS)).andReturn().getResponse().getStatus());
+                assertEquals(404, mvc.perform(get(PEOPLE)).andReturn().getResponse().getStatus());
+            }
+        }
+    }
+
+    @Test void optInRequiresBothTheVerifiedAuthenticationBeanAndExplicitAttestation() {
+        try (var context = enabled()) {
+            singleton(context, "testAuthentication", authentication());
+            // Even a public read-port bean must not be auto-discovered as an attested deployment.
+            singleton(context, "unqualifiedReadPort", new DirectoryReadPort() {
+                @Override public Page readOrganizations(AuthenticatedSession who, int size, String cursor) {
+                    return fail("Unexpected org read");
+                }
+                @Override public Page readPeople(AuthenticatedSession who, int size, String cursor) {
+                    return fail("Unexpected person read");
+                }
+            });
+            var error = assertThrows(BeansException.class, context::refresh);
+            assertTrue(error.getMessage().contains("DirectoryOrgReadRuntime"));
+        }
+        try (var context = enabled()) {
+            singleton(context, "testRuntime", (DirectoryOrgReadRuntime) () -> fail("Missing authentication"));
+            var error = assertThrows(BeansException.class, context::refresh);
+            assertTrue(error.getMessage().contains("Pm01Authentication"));
+        }
+    }
+
+    @Test void absentOrFailedAttestationAbortsStartupWithoutDisclosingItsCause() {
+        for (DirectoryOrgReadRuntime runtime : List.<DirectoryOrgReadRuntime>of(
+                () -> null, () -> { throw new IllegalStateException(INTERNAL); })) {
+            try (var context = enabled()) {
+                singleton(context, "testAuthentication", authentication());
+                singleton(context, "testRuntime", runtime);
+                var error = assertThrows(BeansException.class, context::refresh);
+                var rootCause = error.getMostSpecificCause();
+                assertEquals("PM-04 directory runtime is not attested", rootCause.getMessage());
+                assertNull(rootCause.getCause());
+                assertFalse(error.getMessage().contains(INTERNAL));
+            }
+        }
+    }
+
+    @Test void registersOnlyOrgGetAndDelegatesTheFixedBearerAndPageContract() throws Exception {
+        var attestations = new AtomicInteger();
+        var reads = new AtomicInteger();
+        try (var context = enabled()) {
+            singleton(context, "testAuthentication", authentication());
+            singleton(context, "testRuntime", (DirectoryOrgReadRuntime) () -> {
+                attestations.incrementAndGet();
+                return (who, size, cursor) -> {
+                    reads.incrementAndGet();
+                    assertEquals(ISSUER, who.human().issuer());
+                    assertEquals("synthetic-human", who.human().subject());
+                    assertNotNull(who.key());
+                    assertEquals(1, size);
+                    assertEquals(CURSOR, cursor);
+                    return new Page(List.of(new Entry(Kind.DEPARTMENT, DEPARTMENT, "Synthetic department")), null);
+                };
+            });
+            context.refresh();
+            assertEquals(1, attestations.get());
+            var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+            assertEquals(404, mvc.perform(get(PEOPLE).header("Authorization", AUTH)).andReturn().getResponse().getStatus());
+            assertEquals(405, mvc.perform(post(ORGS).header("Authorization", AUTH)).andReturn().getResponse().getStatus());
+            assertEquals(400, mvc.perform(head(ORGS).header("Authorization", AUTH)).andReturn().getResponse().getStatus());
+            var missing = mvc.perform(get(ORGS).header("Cookie", "session=synthetic"))
+                    .andReturn().getResponse();
+            assertEquals(401, missing.getStatus());
+            assertEquals("Bearer", missing.getHeader("WWW-Authenticate"));
+            assertRejection(missing, "AUTH_REQUIRED");
+            var injection = mvc.perform(get(ORGS + "?companyId=synthetic").header("Authorization", AUTH))
+                    .andReturn().getResponse();
+            assertEquals(400, injection.getStatus());
+            assertRejection(injection, "INVALID_REQUEST");
+            assertEquals(0, reads.get());
+
+            var result = mvc.perform(get(ORGS + "?pageSize=1&cursor=" + CURSOR).header("Authorization", AUTH)
+                    .header("X-Request-Id", "synthetic-r1")).andReturn().getResponse();
+            assertEquals(200, result.getStatus());
+            assertEquals("no-store", result.getHeader("Cache-Control"));
+            var body = JSON.readTree(result.getContentAsByteArray());
+            assertEquals(4, body.size());
+            assertEquals("synthetic-r1", body.get("requestId").stringValue());
+            assertDoesNotThrow(() -> UUID.fromString(body.get("traceId").stringValue()));
+            assertEquals(1, body.get("data").size());
+            var row = body.get("data").get(0);
+            assertEquals(3, row.size());
+            assertEquals("DEPARTMENT", row.get("kind").stringValue());
+            assertEquals(DEPARTMENT.toString(), row.get("id").stringValue());
+            assertEquals("Synthetic department", row.get("name").stringValue());
+            assertEquals(1, body.get("meta").size());
+            assertTrue(body.get("meta").get("cursor").isNull());
+            assertEquals(1, reads.get());
+            assertEquals(1, attestations.get());
+        }
+    }
+
+    @Test void currentDenialAndRuntimeFailureNeverReturnDataOrDiagnostic() throws Exception {
+        try (var context = enabled()) {
+            singleton(context, "testAuthentication", authentication());
+            singleton(context, "testRuntime", (DirectoryOrgReadRuntime) () -> (who, size, cursor) -> {
+                if (cursor != null) throw new Failure(ErrorCode.ACCESS_DENIED);
+                throw new SQLException(INTERNAL);
+            });
+            context.refresh();
+            var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+            var denied = mvc.perform(get(ORGS + "?cursor=" + CURSOR).header("Authorization", AUTH)).andReturn().getResponse();
+            assertEquals(403, denied.getStatus());
+            assertRejection(denied, "ACCESS_DENIED");
+            var failed = mvc.perform(get(ORGS).header("Authorization", AUTH)).andReturn().getResponse();
+            assertEquals(503, failed.getStatus());
+            assertRejection(failed, "DEPENDENCY_UNAVAILABLE");
+        }
+    }
+
+    private static void assertRejection(MockHttpServletResponse response, String code) {
+        assertEquals("no-store", response.getHeader("Cache-Control"));
+        var body = JSON.readTree(response.getContentAsByteArray());
+        assertEquals(3, body.size());
+        assertEquals(code, body.get("error").get("code").stringValue());
+        assertFalse(body.has("data"));
+        assertFalse(body.has("meta"));
+        assertFalse(body.toString().contains(INTERNAL));
+    }
+
+    private static AnnotationConfigWebApplicationContext enabled() {
+        return context(Map.of(FLAG, "true"));
+    }
+
+    private static AnnotationConfigWebApplicationContext context(Map<String, Object> properties) {
+        var context = new AnnotationConfigWebApplicationContext();
+        context.setServletContext(new MockServletContext());
+        context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("syntheticProperties", properties));
+        context.register(Mvc.class);
+        return context;
+    }
+
+    private static void singleton(AnnotationConfigWebApplicationContext context, String name, Object bean) {
+        context.addBeanFactoryPostProcessor(factory -> factory.registerSingleton(name, bean));
+    }
+
+    private static Pm01Authentication authentication() {
+        return new Pm01Authentication(token -> {
+            if (!"synthetic-active".equals(token)) throw new BadOpaqueTokenException(INTERNAL);
+            return new DefaultOAuth2AuthenticatedPrincipal("synthetic", Map.of("active", true, "iss", ISSUER,
+                    "sub", "synthetic-human", "sid", "synthetic-session", "azp", "oa-web",
+                    "aud", List.of("oa-api"), "exp", Instant.now().plusSeconds(90)), List.of());
+        }, ISSUER, "oa-api", "oa-web");
+    }
+
+    @EnableWebMvc
+    @ComponentScan(basePackageClasses = DirectoryOrgReadController.class, useDefaultFilters = false,
+            includeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = DirectoryOrgReadController.class))
+    static class Mvc {}
+}

@@ -1,6 +1,6 @@
 # PM-04/05 目录最小运行角色与受控查询提案
 
-**待签核；未注册、未迁移、未授权、未实测。** 本稿只建议如何接入既有 `org.read`、`person.read`（同公司 S2），不新增业务动作、不指定生产角色名或数据库函数签名，不改变冻结设计。[目录权威来源及当前验收准备](03a-organization-authority-sources.md#目录持久事实与真库验收not-run) 继续有效。
+**实际角色待签核、未迁移、未授权、未实测。** [PM‑04 控制器](../../apps/oa-server/oa-bootstrap/src/main/java/internal/intelligentoa/bootstrap/pm01/DirectoryOrgReadController.java) 仅为默认关闭的 GET 注册路径：显式启用仍要求独立运行 attestor；没有默认数据库/权限。PM‑05 不映射。 本稿只建议如何接入既有 `org.read`、`person.read`（同公司 S2），不新增业务动作、不指定生产角色名或数据库函数签名，不改变冻结设计。[目录权威来源及当前验收准备](03a-organization-authority-sources.md#目录持久事实与真库验收not-run) 继续有效。
 
 ## 1. 选择与隔离边界
 
@@ -32,4 +32,4 @@
 | 数据库并发/连接池 | 两租户复用 ID、可见/隐名/隐藏、组织同 ID 不同类型、同租户不同公司；独立双方持锁、撤销、失效、显式拒绝和外部 IdP 拒绝各走负向。仅在获准打开的一次性环境验证真实 JDBC SQL；核记录先获锁、后取证据，提交/回滚及池复用清理，坏上下文不出数据。 | NOT-RUN；现有合成/JDBC 代理、所有者投影及争用夹具不替代 |
 | 真实 HTTP／浏览器 | 有人类登录并选岗；无权姓名不出现在实际 JSON、缓存或错误中，计数/排序/导出不旁路；授权变化后旧游标无效。对错误请求核实无部分成功响应，不把 HTTP Mock 或隔离冒烟作为 QA。 | NOT-RUN；路由未注册 |
 
-就绪顺序：先签核权限来源与信任边界，再拟可审查的迁移和真实最小 ACL 验证器，之后才能考虑运行装配；本提案不授予运行、变更权限或部署的许可。`QA-ORG-01/06/07/08`、`QA-IAM-05/06` 及关联验收不销项。
+就绪顺序：先签核权限来源与信任边界，再拟可审查的迁移和真实最小 ACL 验证器，之后才能考虑运行装配；本提案不授予运行、变更权限或部署的许可。[组织读取事务的 JDBC 代理回归](../../apps/oa-server/oa-organization/src/test/java/internal/intelligentoa/organization/JdbcOrgReadTransactionTest.java) 已把现有租户事务、选岗与投影组件接在测试中，验证两个租户的精确授权目标，以及缺权威证据、锁争用和选岗过期不查询数据；不提供真实授权、数据库角色或路由。`QA-ORG-01/06/07/08`、`QA-IAM-05/06` 及关联验收不销项。

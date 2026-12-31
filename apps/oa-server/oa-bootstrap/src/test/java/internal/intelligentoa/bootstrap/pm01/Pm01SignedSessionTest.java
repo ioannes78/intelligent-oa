@@ -12,6 +12,13 @@ import com.nimbusds.jose.Payload;
 import com.nimbusds.jose.crypto.RSASSASigner;
 import internal.intelligentoa.common.ApiProtocol.ErrorCode;
 import internal.intelligentoa.common.ApiProtocol.Failure;
+import internal.intelligentoa.common.ApiProtocol.RequestIds;
+import internal.intelligentoa.identity.IdentityContextService.AuthenticatedSession;
+import internal.intelligentoa.identity.IdentityContextService.ContextView;
+import internal.intelligentoa.identity.IdentityContextService.ProfileView;
+import internal.intelligentoa.identity.IdentityDirectory.Appointment;
+import jakarta.servlet.http.HttpServletRequest;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.interfaces.RSAPublicKey;
@@ -25,9 +32,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.ClassPathBeanDefinitionScanner;
+import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.oauth2.core.DefaultOAuth2AuthenticatedPrincipal;
 import org.springframework.security.oauth2.server.resource.introspection.OAuth2IntrospectionException;
 import tools.jackson.databind.json.JsonMapper;
@@ -129,6 +143,262 @@ final class Pm01SignedSessionTest {
         var malformed = claims(); malformed.put("auth_time", Long.toString(NOW.minusSeconds(10).getEpochSecond()));
         assertTrue(adapter(t -> principal(provider), Clock.fixed(NOW, ZoneOffset.UTC))
                 .authenticateWithEvidence(sign(malformed)).mfa().isEmpty());
+    }
+
+    private static final String ORIGIN = "https://oa.example.invalid";
+    private static final String MARKER = "a".repeat(32);
+    private static final String CSRF = "synthetic-csrf";
+    private static final UUID APPOINTMENT = UUID.fromString("11111111-0000-4000-8000-000000000001");
+
+    @Test void browserBridgeReusesOneSignedLiveCheckPerCommandAndExposesOnlyOperationsData() throws Exception {
+        var f = new BrowserFixture();
+        assertStatus(200, f.http.profile(browserRequest(false)), f.token);
+        assertStatus(200, f.http.select(browserRequest(true)), f.token);
+        assertEquals(2, f.introspections.get());
+        assertEquals(1, f.profiles.get());
+        assertEquals(1, f.selections.get());
+        assertEquals(1, f.csrfChecks.get());
+    }
+
+    @Test void browserBridgeRejectsBadOriginCsrfAndStaleTabsBeforeLookingUpCredentials() throws Exception {
+        var f = new BrowserFixture();
+        var request = browserRequest(true);
+        request.removeHeader("Origin");
+        assertStatus(403, f.http.select(request), f.token);
+        request.addHeader("Origin", "https://different.example.invalid");
+        assertStatus(403, f.http.select(request), f.token);
+        request = browserRequest(true);
+        request.addHeader(Pm01WebSessionBoundary.CSRF_HEADER, CSRF);
+        assertStatus(403, f.http.select(request), f.token);
+        request = browserRequest(false);
+        request.addHeader("Authorization", "Bearer synthetic-untrusted");
+        assertStatus(401, f.http.profile(request), f.token);
+        request = browserRequest(false);
+        request.removeHeader(Pm01WebSessionBoundary.MARKER_HEADER);
+        request.addHeader(Pm01WebSessionBoundary.MARKER_HEADER, "b".repeat(32));
+        assertStatus(401, f.http.profile(request), f.token);
+        f.acceptCsrf = false;
+        assertStatus(403, f.http.select(browserRequest(true)), f.token);
+        assertEquals(0, f.introspections.get());
+        assertEquals(0, f.profiles.get());
+        assertEquals(0, f.selections.get());
+    }
+
+    @Test void browserBridgeRefusesSessionReplacementAndTokenIdentityMismatch() throws Exception {
+        var f = new BrowserFixture();
+        f.session.set(new Pm01WebSessionBoundary.ServerSession(MARKER, ISSUER, "wrong-subject", "synthetic-sid", f.token, EXP, EXP));
+        assertStatus(401, f.http.profile(browserRequest(false)), f.token);
+        f.session.set(new Pm01WebSessionBoundary.ServerSession(MARKER, ISSUER, "synthetic-person", "wrong-sid", f.token, EXP, EXP));
+        assertStatus(401, f.http.profile(browserRequest(false)), f.token);
+        f.session.set(new Pm01WebSessionBoundary.ServerSession(MARKER, ISSUER, "synthetic-person", "synthetic-sid", f.token, EXP.plusSeconds(1), EXP));
+        assertStatus(401, f.http.profile(browserRequest(false)), f.token);
+        f.session.set(f.original);
+        f.changeDuringIntrospection = true;
+        assertStatus(401, f.http.select(browserRequest(true)), f.token);
+        assertEquals(0, f.profiles.get());
+        assertEquals(0, f.selections.get());
+        f.changeDuringIntrospection = false;
+        f.session.set(f.original);
+        f.changeAfterRead = true;
+        assertStatus(401, f.http.profile(browserRequest(false)), f.token);
+        assertEquals(1, f.profiles.get());
+    }
+
+    @Test void browserEstablishmentSeparatesSignedExpiryFromTheEarlierSdkOrLocalDeadline() throws Exception {
+        var f = new BrowserFixture();
+        var verified = f.boundary.establish(MARKER, ISSUER, "synthetic-person", "synthetic-sid", f.token,
+                EXP.plusSeconds(1), EXP.minusSeconds(2));
+        assertEquals(EXP, verified.accessExpiry());
+        assertEquals(EXP.minusSeconds(2), verified.localExpiry());
+        f.session.set(verified);
+        assertStatus(200, f.http.profile(browserRequest(false)), f.token);
+        assertEquals(2, f.introspections.get());
+        denied(AUTH_REQUIRED, () -> f.boundary.establish(MARKER, ISSUER, "synthetic-person", "synthetic-sid", f.token, NOW, EXP));
+        denied(AUTH_REQUIRED, () -> f.boundary.establish(MARKER, ISSUER, "synthetic-person", "mismatched", f.token, EXP, EXP));
+    }
+
+    @Test void browserBridgeNeverFallsBackToUnsignedLabAuthenticationAndChecksExpiry() throws Exception {
+        var f = new BrowserFixture();
+        var noSignature = new Pm01Authentication(t -> { throw new AssertionError("unsigned must not introspect"); },
+                ISSUER, AUD, HUMAN, Optional.empty(), f.clock);
+        var unsigned = new Pm01WebSessionHttp(new Pm01WebSessionBoundary(noSignature, f.operations, f.clock), f.lookup, ORIGIN);
+        assertStatus(401, unsigned.profile(browserRequest(false)), f.token);
+        f.session.set(new Pm01WebSessionBoundary.ServerSession(MARKER, ISSUER, "synthetic-person", "synthetic-sid", f.token, EXP, NOW));
+        assertStatus(401, f.http.profile(browserRequest(false)), f.token);
+        assertEquals(0, f.introspections.get());
+        assertFalse(f.original.toString().contains(f.token));
+    }
+
+    @Test void servletSessionRotatesAndReturnsOnlyCurrentSafeMetadataBeforeIndependentProfile() throws Exception {
+        var f = new BrowserFixture();
+        var store = new Pm01ServletWebSessions(f.boundary, f.clock);
+        var bridge = new Pm01WebSessionHttp(f.boundary, store, ORIGIN);
+        var session = new MockHttpSession();
+        var oldId = session.getId();
+        var start = servletRequest("GET", "/oidc/pm01/callback", session);
+        complete(store, start, f.token);
+        assertNotEquals(oldId, session.getId());
+        var preRotation = servletRequest("GET", Pm01WebSessionHttp.METADATA_PATH, session);
+        preRotation.setRequestedSessionId(oldId);
+        assertStatus(401, bridge.metadata(preRotation), f.token);
+        assertNull(store.current(start));
+        assertEquals(1, f.introspections.get());
+        var response = bridge.metadata(servletRequest("GET", Pm01WebSessionHttp.METADATA_PATH, session));
+        assertStatus(200, response, f.token);
+        var envelope = (Map<?, ?>) response.getBody();
+        assertNotNull(envelope);
+        assertEquals(Set.of("requestId", "traceId", "data", "meta"), envelope.keySet());
+        assertEquals(Map.of(), envelope.get("meta"));
+        var metadata = assertInstanceOf(Pm01WebSessionHttp.Metadata.class, envelope.get("data"));
+        assertTrue(Pm01WebSessionBoundary.marker(metadata.sessionMarker()));
+        assertTrue(metadata.csrfToken().matches("[A-Za-z0-9_-]{43}"));
+        assertEquals(EXP.minusSeconds(4).toEpochMilli(), metadata.expiresAtMs());
+        assertEquals(0, f.profiles.get());
+        var profile = servletRequest("GET", Pm01WebSessionBoundary.PROFILE_PATH, session);
+        profile.addHeader(Pm01WebSessionBoundary.MARKER_HEADER, metadata.sessionMarker());
+        assertStatus(200, bridge.profile(profile), f.token);
+        assertEquals(1, f.profiles.get());
+        assertEquals(3, f.introspections.get());
+        assertFalse(metadata.toString().contains(metadata.csrfToken()));
+    }
+
+    @Test void servletSessionRejectsNonCookieCallbacksAndDuplicateEstablishment() throws Exception {
+        var f = new BrowserFixture();
+        var store = new Pm01ServletWebSessions(f.boundary, f.clock);
+        var session = new MockHttpSession();
+        var start = servletRequest("GET", "/oidc/pm01/callback", session);
+        start.setRequestedSessionIdFromURL(true);
+        denied(AUTH_REQUIRED, () -> complete(store, start, f.token));
+        start.setRequestedSessionIdFromURL(false); start.setSecure(false);
+        denied(AUTH_REQUIRED, () -> complete(store, start, f.token));
+        assertEquals(0, f.introspections.get());
+        start.setSecure(true);
+        complete(store, start, f.token);
+        var newId = session.getId();
+        denied(AUTH_REQUIRED, () -> complete(store, servletRequest("GET", "/oidc/pm01/callback", session), f.token));
+        assertEquals(newId, session.getId());
+        assertNotNull(store.current(servletRequest("GET", Pm01WebSessionHttp.METADATA_PATH, session)));
+    }
+
+    @Test void servletLocalLogoutRequiresExactCsrfAndNeverCallsIdpOrInvalidatesAnotherSession() throws Exception {
+        var f = new BrowserFixture();
+        var store = new Pm01ServletWebSessions(f.boundary, f.clock);
+        var bridge = new Pm01WebSessionHttp(f.boundary, store, ORIGIN);
+        var first = new MockHttpSession(); var second = new MockHttpSession();
+        complete(store, servletRequest("GET", "/oidc/pm01/callback", first), f.token);
+        complete(store, servletRequest("GET", "/oidc/pm01/callback", second), f.token);
+        var metadata = store.metadata(servletRequest("GET", Pm01WebSessionHttp.METADATA_PATH, first));
+        var other = store.metadata(servletRequest("GET", Pm01WebSessionHttp.METADATA_PATH, second));
+        assertNotEquals(metadata.sessionMarker(), other.sessionMarker());
+        assertNotEquals(metadata.csrfToken(), other.csrfToken());
+        var request = servletRequest("POST", Pm01WebSessionHttp.LOGOUT_PATH, first);
+        request.addHeader(Pm01WebSessionBoundary.MARKER_HEADER, metadata.sessionMarker());
+        request.addHeader(Pm01WebSessionBoundary.CSRF_HEADER, other.csrfToken());
+        assertStatus(403, bridge.logout(request), f.token);
+        request.removeHeader(Pm01WebSessionBoundary.CSRF_HEADER);
+        request.addHeader(Pm01WebSessionBoundary.CSRF_HEADER, metadata.csrfToken());
+        request.removeHeader("Origin");
+        assertStatus(403, bridge.logout(request), f.token);
+        request.addHeader("Origin", ORIGIN);
+        request.setContent(new byte[]{1});
+        assertStatus(400, bridge.logout(request), f.token);
+        request.setContent(new byte[0]);
+        var before = f.introspections.get();
+        var result = bridge.logout(request);
+        assertEquals(204, result.getStatusCode().value());
+        assertEquals("no-store", result.getHeaders().getCacheControl());
+        assertNull(result.getBody());
+        assertTrue(first.isInvalid());
+        assertFalse(second.isInvalid());
+        assertNull(store.current(request));
+        assertEquals(before, f.introspections.get());
+    }
+
+    @Test void defaultContextDoesNotRegisterBrowserBridgeOrServletStore() {
+        try (var context = new AnnotationConfigApplicationContext()) {
+            var scan = new ClassPathBeanDefinitionScanner(context);
+            // Exclude synthetic MVC harnesses which exist only on the test classpath.
+            scan.addExcludeFilter((reader, factory) -> reader.getClassMetadata().getClassName().contains("Test$"));
+            scan.scan("internal.intelligentoa.bootstrap.pm01");
+            context.refresh();
+            assertTrue(context.getBeansOfType(Pm01Controller.class).isEmpty());
+            assertTrue(context.getBeansOfType(Pm01WebSessionHttp.class).isEmpty());
+            assertTrue(context.getBeansOfType(Pm01WebSessionBoundary.class).isEmpty());
+            assertTrue(context.getBeansOfType(Pm01ServletWebSessions.class).isEmpty());
+        }
+    }
+
+    private static MockHttpServletRequest servletRequest(String method, String path, MockHttpSession session) {
+        var request = new MockHttpServletRequest(method, path);
+        request.setSecure(true);
+        request.setSession(session);
+        request.setRequestedSessionIdFromCookie(true);
+        request.setRequestedSessionIdValid(true);
+        request.setRequestedSessionId(session.getId());
+        if (method.equals("POST")) request.addHeader("Origin", ORIGIN);
+        return request;
+    }
+
+    private static void complete(Pm01ServletWebSessions store, HttpServletRequest request, String token) {
+        store.acceptCompletedCallback(request, ISSUER, "synthetic-person", "synthetic-sid", token, EXP, EXP.minusSeconds(4));
+    }
+
+    private static MockHttpServletRequest browserRequest(boolean write) {
+        var r = new MockHttpServletRequest(write ? "POST" : "GET", write ? Pm01WebSessionBoundary.CONTEXT_PATH : Pm01WebSessionBoundary.PROFILE_PATH);
+        r.addHeader(Pm01WebSessionBoundary.MARKER_HEADER, MARKER);
+        if (write) {
+            r.addHeader("Origin", ORIGIN);
+            r.addHeader(Pm01WebSessionBoundary.CSRF_HEADER, CSRF);
+            r.setContentType("application/json");
+            r.addHeader("If-Match", "\"7\"");
+            r.addHeader("Idempotency-Key", "synthetic-browser-command");
+            r.setContent(("{\"appointmentId\":\"" + APPOINTMENT + "\"}").getBytes(StandardCharsets.UTF_8));
+        }
+        return r;
+    }
+
+    private static void assertStatus(int expected, ResponseEntity<?> response, String token) {
+        assertEquals(expected, response.getStatusCode().value());
+        assertEquals("no-store", response.getHeaders().getCacheControl());
+        assertFalse(JSON.writeValueAsString(response.getBody()).contains(token));
+        assertFalse(JSON.writeValueAsString(response.getBody()).contains(CSRF));
+        assertFalse(JSON.writeValueAsString(response.getBody()).contains(MARKER));
+    }
+
+    private static final class BrowserFixture {
+        final AtomicInteger introspections = new AtomicInteger(), profiles = new AtomicInteger(), selections = new AtomicInteger(), csrfChecks = new AtomicInteger();
+        final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        final String token = sign(claims());
+        final Pm01WebSessionBoundary.ServerSession original = new Pm01WebSessionBoundary.ServerSession(MARKER, ISSUER,
+                "synthetic-person", "synthetic-sid", token, EXP, EXP.minusSeconds(1));
+        final AtomicReference<Pm01WebSessionBoundary.ServerSession> session = new AtomicReference<>(original);
+        boolean acceptCsrf = true, changeDuringIntrospection, changeAfterRead;
+        final Pm01WebSessionHttp.BrowserSessions lookup = new Pm01WebSessionHttp.BrowserSessions() {
+            @Override public Pm01WebSessionBoundary.ServerSession current(HttpServletRequest request) { return session.get(); }
+            @Override public boolean csrfVerified(HttpServletRequest request, Pm01WebSessionBoundary.ServerSession observed, String csrf) {
+                assertSame(session.get(), observed); assertEquals(CSRF, csrf); csrfChecks.incrementAndGet(); return acceptCsrf;
+            }
+        };
+        final Pm01Controller.Operations operations = new Pm01Controller.Operations() {
+            @Override public ProfileView profile(AuthenticatedSession verified, RequestIds ids) {
+                assertEquals("synthetic-person", verified.human().subject());
+                profiles.incrementAndGet();
+                if (changeAfterRead) session.set(null);
+                return new ProfileView(List.of(), null, 7);
+            }
+            @Override public ContextView select(AuthenticatedSession verified, UUID appointment, long expected, String key, RequestIds ids) {
+                assertEquals("synthetic-person", verified.human().subject()); assertEquals(APPOINTMENT, appointment);
+                assertEquals(7, expected); assertEquals("synthetic-browser-command", key); selections.incrementAndGet();
+                return new ContextView(new Appointment(appointment, appointment, "Synthetic", appointment, "Synthetic", appointment, "Synthetic", true), 8);
+            }
+        };
+        final Pm01WebSessionBoundary boundary = new Pm01WebSessionBoundary(adapter(t -> {
+            assertEquals(token, t); introspections.incrementAndGet();
+            if (changeDuringIntrospection) session.set(null);
+            return principal(live());
+        }, clock), operations, clock);
+        final Pm01WebSessionHttp http = new Pm01WebSessionHttp(boundary, lookup, ORIGIN);
+        BrowserFixture() throws Exception { }
     }
 
     private static Pm01Authentication adapter(org.springframework.security.oauth2.server.resource.introspection.OpaqueTokenIntrospector live,

@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "mode": "SYNTHETIC_ONLY_DRAFT",
+  "state": {
+    "enterprise_assignments": "UNASSIGNED",
+    "authoritative_inputs": "UNVERIFIED",
+    "acl": "UNCHANGED",
+    "route": "DEFAULT_OFF",
+    "product_acceptance": "NOT-RUN"
+  },
+  "pilot": {
+    "pm": "PM-04",
+    "method": "GET",
+    "path": "/api/v1/orgs",
+    "target_action": "org.read",
+    "scope": "S2",
+    "tenant_slot": "SYN-PM04-TENANT-A",
+    "company_slot": "SYN-PM04-COMPANY-A",
+    "purpose": "SYNTHETIC_ORG_DIRECTORY_REVIEW",
+    "resource_kinds": ["COMPANY", "DEPARTMENT"],
+    "projected_fields": ["kind", "id", "name"],
+    "required_conditions": [
+      "trusted_current_human_appointment_and_active_session",
+      "same_tenant_and_selected_appointment_company",
+      "current_account_and_tenant_epochs",
+      "single_current_immutable_publication_and_independent_approval_for_whole_slice",
+      "exact_resource_membership_and_authoritative_field_classification",
+      "current_grant_in_half_open_window_and_not_revoked",
+      "complete_current_explicit_denials_with_priority",
+      "reauthorize_continuations_and_reject_stale_cursors"
+    ],
+    "missing_or_outside_conditions": "DENY"
+  },
+  "role_holder_slots": {
+    "organization_data_owner": {
+      "natural_person_slot": "SYN-PM04-DATA-OWNER",
+      "responsibility": "HR_OR_ADMIN_CONFIRM_ORGANIZATION_SOURCE_AND_FACTS_ONLY",
+      "authoritative_org_source_ref": null
+    },
+    "independent_permission_approver": {
+      "natural_person_slot": "SYN-PM04-PERMISSION-APPROVER",
+      "responsibility": "REVIEW_EXACT_PILOT_PERMISSION_ONLY_IF_SEPARATELY_AUTHORIZED",
+      "candidate_template": "R11",
+      "separate_written_authorization_ref": null,
+      "governed_permission_source_ref": null
+    }
+  },
+  "separation_of_duties": {
+    "compare_by": "NATURAL_PERSON",
+    "approver_distinct_from": ["organization_data_owner", "grant_requester", "grant_beneficiary", "configuration_executor"],
+    "conversation_admin_implies_business_authority": false
+  }
+}

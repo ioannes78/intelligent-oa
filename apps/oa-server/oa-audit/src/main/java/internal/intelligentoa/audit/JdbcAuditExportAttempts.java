@@ -47,7 +47,7 @@ final class JdbcAuditExportAttempts implements Attempts {
                 }
             }
         }
-        var lease = leases.readLocked(c, tenant, job, attempt);
+        var lease = leases.readLocked(c, worker, job, attempt);
         if (lease == null || !worker.equals(lease.worker()) || !job.equals(lease.job()) || !attempt.equals(lease.attempt())
                 || lease.state() != State.AVAILABLE || lease.from() == null || lease.until() == null
                 || !lease.from().isBefore(lease.until())) return null;
@@ -69,8 +69,8 @@ final class JdbcAuditExportAttempts implements Attempts {
     enum State { AVAILABLE, CONSUMED, REVOKED }
     record Lease(VerifiedWorker worker, UUID job, UUID attempt, State state, Instant from, Instant until) {}
 
-    /** Governed lease lookup must prove the current exclusive lease and hold it through final CAS; never issue or take one here. */
-    interface Leases { Lease readLocked(Connection c, UUID tenant, UUID job, UUID attempt) throws SQLException; }
+    /** Lock only the exact pre-issued lease for this authenticated worker and hold it through final CAS. */
+    interface Leases { Lease readLocked(Connection c, VerifiedWorker worker, UUID job, UUID attempt) throws SQLException; }
 
     private static SQLException invalid() { return new SQLException("Unconfirmed audit export execution facts"); }
 }

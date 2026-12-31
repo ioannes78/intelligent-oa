@@ -34,7 +34,7 @@
 
 [账号影响读取](../../apps/oa-server/oa-organization/src/main/java/internal/intelligentoa/organization/JdbcAccountImpact.java) 在 V005 围栏内按已绑定租户锁定精确账号（`FOR SHARE OF a NOWAIT`），仅取身份关联和状态，不取凭据。扫描该人所有仍标为 ACTIVE 的任职，不按当前公司/部门、组织启用状态或当时有效期截断；未来或已过窗口但未结束的行仍纳入。上限 256 行，多一行、重复、无归属或畸形不能产生部分授权；完整验证后才按公司、部门去重。账号无适用任职或分级缺失时不放行。[账号决策](../../apps/oa-server/oa-organization/src/main/java/internal/intelligentoa/organization/OrganizationCommandAuthority.java) 要求每个影响部门都有完整 `account.update` 字段授权，任一显式拒绝优先，任何其他公司均不支持；不可用第一个部门替代全覆盖。重放同样重核，且读取旧效果需另外授权。账号锁需要最小运行权限，当前读角色不可直接用锁路径；实际写入仍须可信交接跟踪或重启用资格，不替代 IdP 撤销。
 
-真正启用前仍须接通经过内省的可信人类会话、上述授权证据和独立读权限的权威存储、真实交接证据、相同锁协议下的权限撤销、独立最小写权限和 HTTP。选岗校验不是 IdP 注销、撤销或并发联调的证据。组织状态变更不改写历史业务归属。SQL、连接池、并发与产品验收均未运行。
+真正启用前仍须接通经过内省的可信人类会话、上述授权证据和独立读权限的权威存储、真实交接证据、相同锁协议下的权限撤销、独立最小写权限和 HTTP。选岗校验不是 IdP 注销、撤销或并发联调的证据。组织状态变更不改写历史业务归属。[独立 SQL](03a-db-verification-result.md) 与[双连接围栏/池](03a-jdbc-verification-result.md)已验证各自夹具；组织实际业务、角色/权限接线与产品验收未运行。
 
 ### PM-04/05 写入契约和可授权范围（未启用）
 

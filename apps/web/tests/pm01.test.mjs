@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createPm01Client } from '../src/identity/pm01.ts'
+import { createPm01Client, createSameOriginPm01Client } from '../src/identity/pm01.ts'
 
 const token = 'synthetic-active'
 const requestId = 'client-1'
@@ -218,4 +218,132 @@ test('abort and network failures never expose causes, and abort also cancels an 
   const bad = await clientWith(() => { throw new Error(token) }).readProfile(token)
   assert.equal(bad.error.kind, 'network')
   assert.equal(JSON.stringify(bad).includes(token), false)
+})
+
+const confirmedSessionMarker = 'abcdef1234567890abcdef1234567890'
+const trustedCsrfToken = 'synthetic-web_csrf'
+const cookieConfig = { confirmedSessionMarker, trustedCsrfToken }
+const cookieClientWith = makeResponse => createSameOriginPm01Client(cookieConfig, async () => makeResponse())
+
+test('cookie transport uses only fixed bridge paths and per-session headers, never Authorization', async () => {
+  const sent = []
+  const ignored = { origin: 'https://example.invalid', path: '/unexpected', query: '?target=other',
+    headers: { Authorization: 'Bearer outside', 'X-CSRF-TOKEN': 'outside' } }
+  const config = { ...cookieConfig, ...ignored }
+  const client = createSameOriginPm01Client(config, async (path, init) => {
+    sent.push({ path, ...init, headers: Object.fromEntries(init.headers) })
+    return init.method === 'POST' ? success({ context: appointment, rowVersion: 1 }) : success()
+  })
+  config.confirmedSessionMarker = '1'.repeat(32) // A client must stay bound to its original login.
+  config.trustedCsrfToken = 'different'
+  assert.equal(sent.length, 0)
+  assert.deepEqual(await client.readProfile({ requestId, ...ignored }), { ok: true, ...envelope, data: profile })
+  assert.deepEqual(await client.switchContext({ ...command, ...ignored }, { requestId, ...ignored }), {
+    ok: true, ...envelope, data: { context: appointment, rowVersion: 1 },
+  })
+  assert.equal(sent.length, 2)
+  const [get, post] = sent
+  const commonHeaders = { accept: 'application/json', 'x-request-id': requestId, 'x-oa-web-session': confirmedSessionMarker }
+  for (const init of sent) {
+    assert.equal(init.mode, 'same-origin')
+    assert.equal(init.credentials, 'same-origin')
+    assert.equal(init.redirect, 'error')
+    assert.equal(init.cache, 'no-store')
+    assert.equal(init.referrerPolicy, 'no-referrer')
+    assert.ok(init.signal instanceof AbortSignal)
+  }
+  assert.equal(get.path, '/oidc/pm01/me')
+  assert.equal(get.method, 'GET')
+  assert.equal(get.body, undefined)
+  assert.deepEqual(get.headers, commonHeaders)
+  assert.equal(post.path, '/oidc/pm01/me/context')
+  assert.equal(post.method, 'POST')
+  assert.deepEqual(post.headers, { ...commonHeaders, 'content-type': 'application/json',
+    'idempotency-key': command.idempotencyKey, 'if-match': '"0"', 'x-csrf-token': trustedCsrfToken })
+  assert.deepEqual(JSON.parse(post.body), { appointmentId: command.appointmentId })
+})
+
+test('cookie transport rejects unconfirmed or malformed session and CSRF configuration before fetch', async () => {
+  let calls = 0
+  const fetcher = async () => { calls++; return success() }
+  for (const value of [undefined, null, 17, '', '0'.repeat(32), 'f'.repeat(31), 'f'.repeat(33),
+    confirmedSessionMarker.toUpperCase(), confirmedSessionMarker + '\n']) {
+    const client = createSameOriginPm01Client({ ...cookieConfig, confirmedSessionMarker: value }, fetcher)
+    assert.equal((await client.readProfile()).error.kind, 'invalid-input')
+    assert.equal((await client.switchContext(command)).error.kind, 'invalid-input')
+  }
+  for (const value of [undefined, null, 17, '', 'x'.repeat(257), 'a,b', 'a+b', ' leading', 'trailing ',
+    'csrf\r\nAuthorization: example', 'csrf\u2028', confirmedSessionMarker]) {
+    const client = createSameOriginPm01Client({ ...cookieConfig, trustedCsrfToken: value }, fetcher)
+    assert.equal((await client.switchContext(command)).error.kind, 'invalid-input')
+  }
+  const client = createSameOriginPm01Client(cookieConfig, fetcher)
+  assert.equal((await client.readProfile({ requestId: confirmedSessionMarker })).error.kind, 'invalid-input')
+  assert.equal((await client.switchContext({ ...command, idempotencyKey: trustedCsrfToken })).error.kind, 'invalid-input')
+  assert.equal((await client.switchContext({ ...command, expectedRowVersion: -1 })).error.kind, 'invalid-input')
+  assert.equal(calls, 0)
+  const readOnly = createSameOriginPm01Client({ confirmedSessionMarker }, fetcher)
+  assert.equal((await readOnly.readProfile()).ok, true)
+  assert.equal(calls, 1)
+})
+
+test('cookie responses keep strict PM-01 semantics and hide bridge values and raw failures', async () => {
+  const url = value => Object.defineProperty(success(), 'url', { value })
+  const plain = JSON.stringify({ ...envelope, data: profile })
+  for (const make of [
+    () => url('https://example.invalid/api/v1/me'),
+    () => url('https://example.invalid/oidc/pm01/me?next=other'),
+    () => url('https://example.invalid/oidc/pm01/me#other'),
+    () => Object.defineProperty(success(), 'redirected', { value: true }),
+    () => response(plain, 200, { 'Cache-Control': 'public' }),
+    () => response(plain, 200, { 'Content-Type': 'text/html' }),
+    () => response(plain.replace('"rowVersion":0', '"rowVersion":0,"row\\u0056ersion":0')),
+    () => success({ ...profile, appointments: [{ ...appointment, accessToken: token }] }),
+    () => success({ ...profile, appointments: [{ ...appointment, companyName: `prefix ${trustedCsrfToken}` }] }),
+    () => response(JSON.stringify({ ...envelope, requestId: confirmedSessionMarker, data: profile })),
+    () => failure(403, 'ACCESS_DENIED', trustedCsrfToken, false),
+    () => failure(409, 'VERSION_CONFLICT', '版本已变化，请刷新。', false),
+  ]) {
+    assert.deepEqual(await cookieClientWith(make).readProfile(), {
+      ok: false, error: { kind: 'invalid-response', message: '身份服务返回了无效响应。' },
+    })
+  }
+  assert.equal((await cookieClientWith(() => url('https://example.invalid/oidc/pm01/me')).readProfile()).ok, true)
+  assert.equal((await cookieClientWith(() => success()).readProfile({ requestId: 'wrong-echo' })).error.kind, 'invalid-response')
+  assert.equal((await cookieClientWith(() => success({ context: appointment, rowVersion: 2 }))
+    .switchContext(command)).error.kind, 'invalid-response')
+  assert.equal((await cookieClientWith(() => response(' '.repeat(8193))).switchContext(command)).error.kind, 'invalid-response')
+  assert.deepEqual(await cookieClientWith(() => failure(409, 'VERSION_CONFLICT', '版本已变化，请刷新。', false))
+    .switchContext(command), {
+    ok: false, error: { kind: 'server', ...envelope, status: 409, code: 'VERSION_CONFLICT',
+      message: '版本已变化，请刷新。', retryable: false },
+  })
+  assert.deepEqual(await cookieClientWith(() => { throw new Error(trustedCsrfToken) }).readProfile(), {
+    ok: false, error: { kind: 'network', message: '无法访问身份服务。' },
+  })
+})
+
+test('cookie transport combines the caller signal and timeout, cancelling body and suppressing abort reasons', async () => {
+  const abort = new AbortController()
+  let opened
+  const open = new Promise(resolve => { opened = resolve })
+  let cancelled = false
+  let signal
+  let calls = 0
+  const client = createSameOriginPm01Client(cookieConfig, async (_path, init) => {
+    calls++
+    signal = init.signal
+    return response(new ReadableStream({ pull() { opened() }, cancel() { cancelled = true } }, { highWaterMark: 0 }))
+  })
+  const pending = client.switchContext(command, { signal: abort.signal })
+  await open
+  assert.notEqual(signal, abort.signal)
+  assert.equal(signal.aborted, false)
+  abort.abort(new Error(trustedCsrfToken))
+  assert.equal(signal.aborted, true)
+  const cancelledResult = { ok: false, error: { kind: 'cancelled', message: '身份请求已取消。' } }
+  assert.deepEqual(await pending, cancelledResult)
+  assert.deepEqual(await client.readProfile({ signal: abort.signal }), cancelledResult)
+  assert.equal(cancelled, true)
+  assert.equal(calls, 1)
 })

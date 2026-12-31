@@ -1,0 +1,199 @@
+/** A pair from one server metadata response. Keep it in memory; neither value authenticates a user. */
+export interface Pm01WebSessionBinding {
+  readonly sessionMarker: string
+  readonly csrfToken: string
+}
+
+export interface Pm01WebSessionMetadata extends Pm01WebSessionBinding {
+  readonly expiresAtMs: number
+}
+
+type Failure = { readonly ok: false; readonly error: { readonly kind: 'auth' | 'unavailable'; readonly message: string } }
+export type Pm01WebSessionMetadataResult = { readonly ok: true; readonly data: Pm01WebSessionMetadata } | Failure
+export type Pm01WebSessionLogoutResult = { readonly ok: true } | Failure
+
+export interface Pm01WebSessionClient {
+  /** Transport metadata only. The caller must independently read the profile before treating it as available. */
+  readMetadata(options?: { readonly signal?: AbortSignal }): Promise<Pm01WebSessionMetadataResult>
+  /** Use the binding retained for the session being ended; a failed or interrupted request is not confirmation. */
+  logout(binding: Pm01WebSessionBinding, options?: { readonly signal?: AbortSignal }): Promise<Pm01WebSessionLogoutResult>
+}
+
+const metadataPath = '/oidc/pm01/session'
+const logoutPath = '/oidc/pm01/logout'
+const markerPattern = /^(?!0{32}$)[0-9a-f]{32}$/
+const csrfPattern = /^[A-Za-z0-9_-]{1,256}$/
+const requestIdPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
+const traceIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+const jsonTypePattern = /^application\/json(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?$/i
+const metadataByteLimit = 4 * 1024
+const browserFetch: typeof fetch = (url, init) => globalThis.fetch(url, init)
+
+/** Unwired browser transport for the reserved HTTPS same-origin session endpoints. Injected Fetch must be trusted. */
+export function createPm01WebSessionClient(fetcher: typeof fetch = browserFetch): Pm01WebSessionClient {
+  return {
+    readMetadata(options) {
+      return request(fetcher, { kind: 'metadata' }, options?.signal)
+    },
+    logout(binding, options) {
+      return request(fetcher, { kind: 'logout', binding }, options?.signal)
+    },
+  }
+}
+
+type MetadataOperation = { kind: 'metadata' }
+type LogoutOperation = { kind: 'logout'; binding: Pm01WebSessionBinding }
+
+function request(fetcher: typeof fetch, operation: MetadataOperation, callerSignal?: AbortSignal): Promise<Pm01WebSessionMetadataResult>
+function request(fetcher: typeof fetch, operation: LogoutOperation, callerSignal?: AbortSignal): Promise<Pm01WebSessionLogoutResult>
+async function request(fetcher: typeof fetch, operation: MetadataOperation | LogoutOperation, callerSignal?: AbortSignal):
+  Promise<Pm01WebSessionMetadataResult | Pm01WebSessionLogoutResult> {
+  let response: Response | undefined
+  try {
+    const logout = operation.kind === 'logout'
+    const headers = new Headers({ Accept: 'application/json' })
+    if (logout) {
+      const binding = parseBinding(operation.binding?.sessionMarker, operation.binding?.csrfToken)
+      if (!binding) return failure('unavailable')
+      headers.set('X-OA-Web-Session', binding.sessionMarker)
+      headers.set('X-CSRF-TOKEN', binding.csrfToken)
+    }
+    if (callerSignal?.aborted) return failure('unavailable')
+
+    // Resolve the fixed path against the actual browser origin, never the page's overridable base URL.
+    const origin = globalThis.location?.origin
+    const base = origin ? new URL(origin) : undefined
+    if (!base || base.protocol !== 'https:' || base.origin !== origin) return failure('unavailable')
+    const url = new URL(logout ? logoutPath : metadataPath, base).href
+    const timeout = AbortSignal.timeout(10_000)
+    const signal = callerSignal ? AbortSignal.any([callerSignal, timeout]) : timeout
+    response = await fetcher(url, {
+      method: logout ? 'POST' : 'GET', headers, signal,
+      mode: 'same-origin', credentials: 'same-origin', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
+    })
+    if (signal.aborted || !expectedResponse(response, url)) return failure('unavailable')
+    // Never parse or surface an error body, auth challenge, correlation ID or exception text.
+    if (response.status === 401 || response.status === 403) return failure('auth')
+    if (logout) {
+      const contentLength = response.headers.get('content-length')
+      return response.status === 204 && (contentLength === null || contentLength === '0')
+        && await hasNoBody(response, signal) && !signal.aborted ? { ok: true } : failure('unavailable')
+    }
+    if (response.status !== 200 || !matches(response.headers.get('content-type'), jsonTypePattern)) return failure('unavailable')
+    const data = parseMetadata(await readJson(response, signal))
+    return !signal.aborted && data ? { ok: true, data } : failure('unavailable')
+  } catch {
+    return failure('unavailable')
+  } finally {
+    if (response?.body && !response.bodyUsed) void response.body.cancel().catch(() => {})
+  }
+}
+
+function expectedResponse(response: Response, url: string): boolean {
+  return !response.redirected && response.headers.get('cache-control')?.toLowerCase() === 'no-store'
+    // A synthetic Response from a trusted injected Fetch may lack a URL.
+    && ((response.type === 'basic' && response.url === url)
+      || (response.type === 'default' && (response.url === '' || response.url === url)))
+}
+
+function failure(kind: Failure['error']['kind']): Failure {
+  return { ok: false, error: { kind, message: kind === 'auth' ? '请重新登录。' : '暂时无法确认会话操作。' } }
+}
+
+function parseBinding(sessionMarker: unknown, csrfToken: unknown): Pm01WebSessionBinding | undefined {
+  if (matches(sessionMarker, markerPattern) && matches(csrfToken, csrfPattern) && csrfToken !== sessionMarker) {
+    return { sessionMarker, csrfToken }
+  }
+}
+
+function matches(value: unknown, pattern: RegExp): value is string {
+  // Comparing the whole match also excludes an otherwise permitted final line terminator in JavaScript's `$`.
+  return typeof value === 'string' && pattern.exec(value)?.[0] === value
+}
+
+function hasFields(value: unknown, ...fields: string[]): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    && Object.keys(value).length === fields.length && fields.every(field => Object.hasOwn(value, field))
+}
+
+function parseMetadata(json: unknown): Pm01WebSessionMetadata | undefined {
+  if (!hasFields(json, 'requestId', 'traceId', 'data', 'meta') || !hasFields(json.meta)
+    || !matches(json.requestId, requestIdPattern) || !matches(json.traceId, traceIdPattern)
+    || !hasFields(json.data, 'expiresAtMs', 'sessionMarker', 'csrfToken')) return
+  const { expiresAtMs, sessionMarker, csrfToken } = json.data
+  const binding = parseBinding(sessionMarker, csrfToken)
+  if (typeof expiresAtMs !== 'number' || !Number.isSafeInteger(expiresAtMs) || expiresAtMs <= 0 || !binding) return
+  // Explicit projection: there is no authentication, authorization, correlation or other state in this result.
+  return Object.freeze({ expiresAtMs, ...binding })
+}
+
+async function readJson(response: Response, signal: AbortSignal): Promise<unknown> {
+  const length = response.headers.get('content-length')
+  if (!response.body || (length !== null && (!matches(length, /^[0-9]{1,4}$/) || Number(length) > metadataByteLimit))) return
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+  let text = ''
+  if (await readBounded(response.body, signal, metadataByteLimit, bytes => { text += decoder.decode(bytes, { stream: true }) })) {
+    return strictJson(text + decoder.decode())
+  }
+}
+
+function hasNoBody(response: Response, signal: AbortSignal): boolean | Promise<boolean> {
+  // Some browsers represent an empty network 204 as an empty stream rather than null.
+  return response.body === null || readBounded(response.body, signal, 0)
+}
+
+async function readBounded(body: ReadableStream<Uint8Array>, signal: AbortSignal, limit: number,
+  accept?: (bytes: Uint8Array) => void): Promise<boolean> {
+  const reader = body.getReader()
+  const cancel = () => { void reader.cancel().catch(() => {}) }
+  signal.addEventListener('abort', cancel, { once: true })
+  let size = 0
+  try {
+    while (!signal.aborted) {
+      const chunk = await reader.read()
+      if (chunk.done) return !signal.aborted
+      size += chunk.value.byteLength
+      if (size > limit) return false
+      accept?.(chunk.value)
+    }
+    return false
+  } finally {
+    signal.removeEventListener('abort', cancel)
+    cancel()
+    reader.releaseLock()
+  }
+}
+
+function strictJson(text: string): unknown {
+  // Precheck constraints JSON.parse loses: duplicate decoded keys and canonical integer expiry.
+  // Only two object levels and no arrays are needed for the exact envelope.
+  const members: Set<string>[] = []
+  const colon = /[ \t\r\n]*:/y
+  const positiveInteger = /[ \t\r\n]*[1-9][0-9]{0,15}(?=[ \t\r\n]*[,}])/y
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (ch === '{') {
+      if (members.length >= 2) return
+      members.push(new Set())
+    } else if (ch === '}') {
+      members.pop()
+    } else if (ch === '[') {
+      return
+    } else if (ch === '"') {
+      const start = i++
+      while (i < text.length && text[i] !== '"') i += text[i] === '\\' ? 2 : 1
+      if (i >= text.length) return
+      colon.lastIndex = i + 1
+      if (!colon.test(text)) continue
+      const object = members.at(-1)
+      const key: string = JSON.parse(text.slice(start, i + 1))
+      if (!object || object.has(key)) return
+      object.add(key)
+      if (key === 'expiresAtMs') {
+        positiveInteger.lastIndex = colon.lastIndex
+        if (!positiveInteger.test(text)) return
+      }
+    }
+  }
+  return JSON.parse(text)
+}

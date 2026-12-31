@@ -28,6 +28,8 @@
 
 ### 待签核的决定（一次收齐）
 
+以[两批执行清单](03a-final-acceptance.md)为集中回填入口。已完成的 SQL/JDBC 验证不重跑；身份输入、业务治理与运行许可并行准备，缺项不启相应组件。
+
 | 决定 | 需要明确的输入 | 未签核时的行为 |
 |---|---|---|
 | 身份及联调许可 | 可用的完整 OIDC 依赖与版本、回调/退出和 MFA/重置策略；是否允许运行隔离 OA、Keycloak、PostgreSQL 与浏览器，宿主、回环端口、时限和清理要求 | 延续离线测试，保持默认关闭，不接收客户端身份事实，不启动服务 |
@@ -37,7 +39,7 @@
 
 ### PostgreSQL 夹具逐版清单（已执行）
 
-首次完整真库批次 `pg-batch-03` **44/44 PASS**，两库均已清理；仅证明下表存储与最小权限断言。双连接 Java 夹具仍未运行。见 [实测记录](03a-db-verification-result.md)。
+首次完整真库批次 `pg-batch-03` **44/44 PASS**，两库均已清理；仅证明下表存储与最小权限断言；双连接 Java 单独见后续回环批次。见 [实测记录](03a-db-verification-result.md)。
 
 在获准的一次性本地库按版本检查，应用下一版前完成该检查点；不预先把所有库迁到 V016。所有权、独立直连、回滚/清理以各脚本为准。`owner` 指批准的非超管、非 `BYPASSRLS` 专用迁移角色，绝非应用池。目录夹具用其固定库和独立 owner；带固定库名和变量的夹具不在其他库复用。
 
@@ -47,7 +49,7 @@
 | V004 | 身份及[权限合成输入](../../qa/fixtures/stage03a_pm01_authority.sql)就绪后跑 [PM-01 权限](../../db/verification/stage03a_pm01_authority.sql) | `oa_runtime` |
 | V005 | [组织约束](../../db/verification/stage03a_org_invariants.sql)；另在固定目录库跑[投影](../../db/verification/stage03a_directory_projection.sql)、[基线 ACL](../../db/verification/stage03a_directory_runtime_acl.sql) | 约束/投影：各自 owner；基线 ACL：`oa_runtime` |
 | V006 | [组织命令收据](../../db/verification/stage03a_org_command_receipts.sql) | owner |
-| V007 | [组织审计](../../db/verification/stage03a_org_audit.sql)；独立固定夹具库另跑[双连接围栏](03a-organization-authority-sources.md#双连接验证夹具默认跳过数据库实测-not-run) | owner；双连接用夹具专用角色 |
+| V007 | [组织审计](../../db/verification/stage03a_org_audit.sql)；独立固定夹具库另跑[双连接围栏](03a-organization-authority-sources.md#双连接验证夹具常规构建默认跳过) | owner；双连接用夹具专用角色 |
 | V008 | [批准日志](../../db/verification/stage03a_grant_approval_journal.sql) | owner |
 | V009 | [版本化权限事实](../../db/verification/stage03a_versioned_grant_facts.sql) | owner |
 | V010 | [授权执行收据](../../db/verification/stage03a_grant_execution_receipts.sql) | owner |
@@ -65,6 +67,18 @@
 建议先批准本工作区一次性 PostgreSQL 17.12 原生批次，最长 30 分钟，仅复用五个已验签并再次核对大小和摘要的 Debian 12 制品。主库与目录专用库均只用合成数据、私有 Unix socket、无 TCP；不同身份直连，无应用 owner 池。结束停止实例并清理临时集群及凭据，保留 Git 外证据。此次不启动 OA、Keycloak、浏览器，不运行需回环 TCP 的 Java 双连接夹具，不安装、不下载、不部署，不等 OIDC 或正式策略来源签核。
 
 [离线计划生成器](../../scripts/dev/stage03a-db-verification-plan.py) 以 `python3 -B scripts/dev/stage03a-db-verification-plan.py` 输出两个数据库的 44 个顺序步骤：21 个迁移步骤（目录库另应用 V001–V005）、2 次加载合成输入、17 份验证脚本共 21 次调用，各列路径、SHA‑256、版本、直连身份和变量。它没有执行功能。获准后先核实际目标和输入摘要，按数据库及连接身份执行；某版本验证失败，该库不迁下一版，保留首个失败和未运行步骤。即使全过也只记存储/权限边界验证，不把 22 项产品 QA 改成通过。
+
+### 下一次集中实测：双连接与池复用
+
+本批经单独授权已执行：[JDBC 实测](03a-jdbc-verification-result.md) **3/3**，两个库的计划步骤 **13/13**，实例已清理。上一批 Unix socket 授权未沿用；未启动 OA、Keycloak、浏览器或 Worker，不依赖正式审批或 OIDC。`python3 -B scripts/dev/stage03a-db-verification-plan.py --jdbc` 只生成 [JDBC 批次计划](../../scripts/dev/stage03a-db-verification-plan.py)，按顺序给出 10 个迁移步骤、1 个合成输入和 2 个 Java 测试类（合计 3 个测试）的输入摘要、库名、直连角色与变量名，不执行任何操作。
+
+- `oa_stage03a_fence_fixture`：用专用非超管 `oa_fence_owner` 应用 V001–V007，只跑 [双连接围栏用例](../../apps/oa-server/oa-bootstrap/src/test/java/internal/intelligentoa/bootstrap/OrganizationPolicyFenceLiveTest.java)，检查锁争用、提交/回滚、跨租户和不发生部分写入。
+- `oa_stage03a_pool_fixture`：用专用非超管迁移角色应用 V001–V003，加载[身份合成数据](../../qa/fixtures/stage03a_identity.sql)，再用独立 `oa_runtime` 跑 [单物理连接池验证](../../apps/oa-server/oa-bootstrap/src/test/java/internal/intelligentoa/bootstrap/pm01/Pm01PoolLiveTest.java)。显式设置 `OA_STAGE03A_RUN_POOL_FIXTURE=disposable-loopback`、`OA_STAGE03A_POOL_PORT` 及临时凭据 `OA_STAGE03A_POOL_PASSWORD`；先核直连角色、数据库名、回环及未绑租户，确认同一后端跨提交/回滚、两租户复用和未绑定不可读。不是浏览器选岗产品验收。
+- 只在批准的本地非默认端口运行，角色凭据不进 Git 或命令文本；锁与池用例可由同一次离线 Maven reactor 指定 `-Dtest=OrganizationPolicyFenceLiveTest,Pm01PoolLiveTest -Dsurefire.failIfNoSpecifiedTests=false`。当前禁用 IPv4/IPv6 的离线构建策略下保持跳过。运行批权限须单列，不通过改运行器绕过网络限制。获准并运行后，用 `python3 -B scripts/dev/stage03a-db-verification-plan.py --check-jdbc-reports /path/to/surefire-reports` 只读核对两个测试类的精确方法、数量和退出结果；缺失或跳过一律不成立。另核真实启动和清理证据，该检查器不认定报告来源或产品通过。
+
+### JDBC 批次的集中批准边界
+
+本批已另获一次性授权：当前工作区使用现有 PostgreSQL 17.12 与 Maven 缓存，最长 30 分钟，仅监听 `127.0.0.1` 的一个确认空闲的非默认端口，两个一次性合成库、各自专用直连角色、退出后停库并销毁临时角色/凭据/数据，保留 Git 外摘要。不连接其他宿主，不开放公网，不使用生产账号，不安装或下载，不启动 OA 或 IdP。若仅允许 Unix socket，则按 `NOT-RUN` 保留 JDBC 项；不可将上一批或本地构建标为已执行。
 
 ### 获准环境后的执行顺序
 

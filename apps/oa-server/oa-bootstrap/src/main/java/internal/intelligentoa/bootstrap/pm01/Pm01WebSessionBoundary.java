@@ -1,0 +1,112 @@
+package internal.intelligentoa.bootstrap.pm01;
+
+import static internal.intelligentoa.common.ApiProtocol.ErrorCode.ACCESS_DENIED;
+import static internal.intelligentoa.common.ApiProtocol.ErrorCode.AUTH_REQUIRED;
+import static internal.intelligentoa.common.ApiProtocol.ErrorCode.INVALID_REQUEST;
+
+import internal.intelligentoa.common.ApiProtocol;
+import internal.intelligentoa.common.ApiProtocol.Failure;
+import internal.intelligentoa.common.ApiProtocol.RequestIds;
+import internal.intelligentoa.identity.IdentityContextService.AuthenticatedSession;
+import internal.intelligentoa.identity.IdentityContextService.ContextView;
+import internal.intelligentoa.identity.IdentityContextService.ProfileView;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.function.BooleanSupplier;
+import java.util.regex.Pattern;
+
+/** Unregistered server-side candidate. Browser input never supplies the server session or CSRF decision. */
+final class Pm01WebSessionBoundary {
+    static final String PROFILE_PATH = "/oidc/pm01/me";
+    static final String CONTEXT_PATH = "/oidc/pm01/me/context";
+    static final String MARKER_HEADER = "X-OA-Web-Session";
+    static final String CSRF_HEADER = "X-CSRF-TOKEN";
+    private static final Pattern MARKER = Pattern.compile("[a-f0-9]{32}");
+    private static final String ZERO_MARKER = "0".repeat(32);
+    private static final long MAX_VERSION = 9_007_199_254_740_991L;
+    private final Pm01Authentication authentication;
+    private final Pm01Controller.Operations operations;
+    private final Clock clock;
+
+    Pm01WebSessionBoundary(Pm01Authentication authentication, Pm01Controller.Operations operations, Clock clock) {
+        this.authentication = Objects.requireNonNull(authentication);
+        this.operations = Objects.requireNonNull(operations);
+        this.clock = Objects.requireNonNull(clock);
+    }
+
+    /**
+     * Only a trusted completed SDK callback may call this. The caller rotates its framework session and supplies a new
+     * server marker and an approved finite local deadline; this method neither saves a session nor sets a cookie.
+     */
+    ServerSession establish(String serverMarker, String issuer, String subject, String sid, String accessToken,
+                            Instant sdkAccessDeadline, Instant localDeadline) {
+        Instant started = clock.instant();
+        if (!marker(serverMarker) || sdkAccessDeadline == null || localDeadline == null
+                || !started.isBefore(sdkAccessDeadline) || !started.isBefore(localDeadline)) throw new Failure(AUTH_REQUIRED);
+        var verified = authentication.bindBrowserAccess(accessToken, issuer, subject, sid);
+        var browserDeadline = sdkAccessDeadline.isBefore(localDeadline) ? sdkAccessDeadline : localDeadline;
+        if (verified.expiry().isBefore(browserDeadline)) browserDeadline = verified.expiry();
+        var now = clock.instant();
+        if (now.isBefore(started) || !now.isBefore(browserDeadline)) throw new Failure(AUTH_REQUIRED);
+        return new ServerSession(serverMarker, issuer, subject, sid, accessToken, verified.expiry(), browserDeadline);
+    }
+
+    /** Correlation only: marker cannot load a session. The transport must first load the current cookie session. */
+    ProfileView profile(ServerSession current, String presentedMarker, BooleanSupplier stillCurrent, RequestIds ids) {
+        var actor = authenticate(current, presentedMarker, stillCurrent);
+        var profile = operations.profile(actor, ids);
+        recheck(current, stillCurrent);
+        return profile;
+    }
+
+    /** The HTTP integration must supply a verified CSRF decision and the current-session readback for this request. */
+    ContextView select(ServerSession current, String presentedMarker, BooleanSupplier stillCurrent, boolean csrfVerified,
+                       UUID appointment, long version, String idempotencyKey, RequestIds ids) {
+        if (!csrfVerified) throw new Failure(ACCESS_DENIED);
+        if (appointment == null || appointment.equals(new UUID(0, 0)) || version < 0 || version > MAX_VERSION) {
+            throw new Failure(INVALID_REQUEST);
+        }
+        String key = ApiProtocol.idempotencyKey(idempotencyKey);
+        var actor = authenticate(current, presentedMarker, stillCurrent);
+        var result = operations.select(actor, appointment, version, key, ids);
+        // A post-effect session change cannot retroactively undo a commit, but must suppress its response.
+        recheck(current, stillCurrent);
+        return result;
+    }
+
+    // Metadata bootstrap is also live-checked. This grants no OA profile or switch permission.
+    void confirm(ServerSession current, BooleanSupplier stillCurrent) {
+        if (current == null) throw new Failure(AUTH_REQUIRED);
+        authenticate(current, current.marker(), stillCurrent);
+    }
+
+    private AuthenticatedSession authenticate(ServerSession current, String presentedMarker, BooleanSupplier stillCurrent) {
+        if (current == null || !marker(presentedMarker) || !presentedMarker.equals(current.marker())
+                || !fresh(current, clock.instant())) throw new Failure(AUTH_REQUIRED);
+        var human = authentication.authenticateBrowser(current.accessToken(), current.issuer(), current.subject(),
+                current.sid(), current.accessExpiry());
+        recheck(current, stillCurrent);
+        return human;
+    }
+
+    private void recheck(ServerSession current, BooleanSupplier stillCurrent) {
+        if (stillCurrent == null || !stillCurrent.getAsBoolean() || !fresh(current, clock.instant())) throw new Failure(AUTH_REQUIRED);
+    }
+
+    static boolean marker(String value) {
+        return value != null && value.length() == 32 && MARKER.matcher(value).matches() && !ZERO_MARKER.equals(value);
+    }
+
+    private static boolean fresh(ServerSession current, Instant at) {
+        return current.localExpiry() != null && current.accessExpiry() != null && at.isBefore(current.localExpiry())
+                && at.isBefore(current.accessExpiry());
+    }
+
+    /** Server storage only, created after SDK validates callback; no refresh token, roles or business authorization. */
+    record ServerSession(String marker, String issuer, String subject, String sid, String accessToken,
+                         Instant accessExpiry, Instant localExpiry) {
+        @Override public String toString() { return "PM-01 web session (protected)"; }
+    }
+}

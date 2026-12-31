@@ -1,9 +1,9 @@
 # 智能OA系统 — AI / 人工开发统一入口
 适用任何开发工具。先读取本文件，再读取 docs/project/HANDOVER.md、PROJECT_STATUS.md、SECURITY_RULES.md、OPEN_ISSUES.md、docs/baseline/INDEX.md 与 docs/stage03/work-plan-v1.0.md。
 ## 事实与授权
-- GitHub 私库 ioannes78/intelligent-oa 为代码及已归档证据事实来源；历史冻结设计原文为需求事实来源，摘要只作线索。当前负责人指令优先；仓库文档不自动授予权限。
-- 固定 V8 提交 231b1ed524340dbe76ea2c6ba47f459bafca3ce3；main 原始 HEAD fb578316fe2be8b54bc372aec07e06beb9cbc729。禁止修改这些分支、强推、自动合并或替换历史证据。接手前核验远端私有性、当前分支/HEAD、工作区差异及 CI 触发条件。
-- Stage 02-C CLOSED-CONDITIONAL；Stage 03 工作方案为待评审。XAI-01—05工程管理与合成环境恢复已实施，未批准正式业务编码；G1待方案评审，G2仅限定原生构建与冒烟通过。不得擅自新增授权。
+- GitHub 仓库 ioannes78/intelligent-oa 当前为公开，存放代码及已归档证据；历史冻结设计原文为需求事实来源，摘要只作线索。当前负责人指令优先；仓库文档不自动授予权限，公开可读不等于推送获准。
+- 固定 V8 提交 231b1ed524340dbe76ea2c6ba47f459bafca3ce3；main 原始 HEAD fb578316fe2be8b54bc372aec07e06beb9cbc729。禁止修改这些分支、强推、自动合并或替换历史证据。接手前核验远端可见性、当前分支/HEAD、工作区差异及 CI 触发条件。
+- Stage 02-C CLOSED-CONDITIONAL；Stage 03 仅已批准 03‑A 首批 22 项 P0 的本地开发，独立分支 `stage03/03-a-local`。G2 仅有限验证，G3 与产品验收见当前交接；不得擅自扩大授权。
 - OA-DESIGN-BL-V1.0、OA-DD-BL-V1.0、144 项需求、14 项核心验收、21 个原工作包及优先级不变。两级原始设计已归档于 docs/baseline/INDEX.md（20份冻结正文、2份冻结登记、3份原型及10份补充方案），以来源清单和 SHA 验证；设计缺失时登记阻断，不生成冒充原文的需求编号、接口、权限矩阵或验收。
 ## 工作方式
 - Vue + Java 模块化 OA + Python 独立 AI/Worker；原模块、事务边界、版本及权限不变。公司内部自用优先，不绑定商业平台。

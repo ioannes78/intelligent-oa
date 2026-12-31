@@ -27,13 +27,15 @@
 | 角色与较小数据库暴露 | V001 `oa_runtime` 能直接查询人员姓名与编号；FORCE RLS 限定租户，不限定同租户内公司/字段。V005 围栏仅 owner；`FOR SHARE` 也要求更新权限。 | 经批准的最小锁定/投影路径及独立非所有者运行身份；不把应用切换为 owner，也不直接扩大 `oa_runtime` 的表写权。验收须证明运行身份不能绕开批准投影读取基础字段、使用写锁接口执行 DML 或利用可由客户端控制的租户绑定。 |
 | 字段、分页及输出 | 人员 SQL 逐 ID 限制姓名和成员范围，分页前过滤；HTTP 适配只投影允许字段且仍未注册。 | 稳定资源类型及字段键、实际权威分级、批准/拒绝覆盖与规则修订；真库 SQL 与 JDBC 同测，撤权/选岗后旧游标拒绝、JSON 省略、浏览器不缓存。 |
 
-另获运行授权后，在一次性 `oa_stage03a_directory_fixture` 中以独立 `oa_directory_owner` 应用 V001–V005，再用已有 `psql -X -v oa_directory_fixture=disposable -f`，分别以迁移所有者和直连 `oa_runtime` 执行下列脚本。连接参数与口令采用经批准的本地隐式输入，不写入日志或仓库。不在同一会话 `SET ROLE` 模拟隔离，不启动服务、不授权、不禁触发器、不提交夹具。记录各脚本实际退出状态与失败现场；两个脚本在批准的 `pg-batch-03` 均 **PASS**，详见[实测记录](03a-db-verification-result.md)。真实目录 JDBC/HTTP 联动与双连接 Java 仍未运行。
+另获运行授权后，在一次性 `oa_stage03a_directory_fixture` 中以独立 `oa_directory_owner` 应用 V001–V005，再用已有 `psql -X -v oa_directory_fixture=disposable -f`，分别以迁移所有者和直连 `oa_runtime` 执行下列脚本。连接参数与口令采用经批准的本地隐式输入，不写入日志或仓库。不在同一会话 `SET ROLE` 模拟隔离，不启动服务、不授权、不禁触发器、不提交夹具。记录各脚本实际退出状态与失败现场；两个脚本在批准的 `pg-batch-03` 均 **PASS**，详见[实测记录](03a-db-verification-result.md)。[独立双连接 Java](03a-jdbc-verification-result.md) 已验证组织围栏及选岗锁；真实目录 JDBC/HTTP 联动、目标角色和正式权威来源仍未接通。
 
 1. [Owner 投影夹具](../../db/verification/stage03a_directory_projection.sql)：真实数据库可验证两租户 ID 复用、同租户兄弟公司隔离、同 UUID 不同类型、重复任职去重、启停及半开时窗；低位隐藏行不得占页，先投影再 `LIMIT`，边界后只返回下一可见行。使用临时 helper 重述查询语义，合成白名单不是授权，SQL `NULL` 也不是 HTTP 字段省略。回滚后检查同连接不可读。
 2. [运行角色边界夹具](../../db/verification/stage03a_directory_runtime_acl.sql)：直连 `oa_runtime`，确认不是表所有者、不能绕过 RLS，缺绑定不可见、不能走 owner 围栏或锁租户、不能直接改档案。**预期存在基础 SELECT 权限**；这记录当前不具备最终字段隔离，绝不能将这个脚本的通过当作运行角色已验收。
 3. 待独立权限来源及角色接口获批，再运行实际 `JdbcDirectorySessions`、`JdbcOrganizationDirectory` 和未注册适配的集成用例。用服务端绑定、两租户与跨公司同名数据、两条物理连接验证锁顺序及清池，分别验证授权、拒绝、过期和撤销时不读取目录数据，以及由真实 HTTP JSON 省略隐藏姓名、不给计数或侧信道。该步骤和浏览器检查不由前两项替代。
 
-## 双连接验证夹具（默认跳过，数据库实测 NOT-RUN）
+## 双连接验证夹具（常规构建默认跳过）
+
+[获准回环实测](03a-jdbc-verification-result.md) 两条已通过；只证明夹具连接和锁/回滚范围，不覆盖真实角色及所有未来写端。
 
 [JUnit 双连接夹具](../../apps/oa-server/oa-bootstrap/src/test/java/internal/intelligentoa/bootstrap/OrganizationPolicyFenceLiveTest.java) 复用实际 Java 围栏、选岗锁及命令事务，不复制生产 SQL。它只连接已获准运行的 `127.0.0.1` 非默认端口，固定一次性库 `oa_stage03a_fence_fixture` 和独立迁移角色 `oa_fence_owner`，要求 V001–V007 已由该非超管、非 `BYPASSRLS` 角色应用，并确认关键关系的 FORCE RLS 和围栏运行角色 ACL。没有启动、建库、迁移、角色创建或权限变更代码。
 

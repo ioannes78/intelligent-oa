@@ -93,6 +93,14 @@ class KeycloakClientPolicyTest(unittest.TestCase):
         self.reject(("humanClient", "protocolMappers"), self.candidate["humanClient"]["protocolMappers"][:1])
         self.reject(("introspectionClient", "attributes", "allow.token.introspection.without.audience.check"), "true")
 
+    def test_stable_subject_is_required_in_access_token_and_introspection(self):
+        mappers = self.candidate["humanClient"]["protocolMappers"]
+        self.assertEqual(mappers[2]["protocolMapper"], "oidc-sub-mapper")
+        self.reject(("humanClient", "protocolMappers"), mappers[:2])
+        for flag in ("access.token.claim", "introspection.token.claim"):
+            self.reject(("humanClient", "protocolMappers", 2, "config", flag), "false")
+        self.reject(("humanClient", "protocolMappers", 2, "protocolMapper"), "oidc-usermodel-attribute-mapper")
+
     def test_introspection_client_disallows_login_flows_and_an_embedded_secret(self):
         for key in ("publicClient", "standardFlowEnabled", "directAccessGrantsEnabled", "serviceAccountsEnabled"):
             self.reject(("introspectionClient", key), True)

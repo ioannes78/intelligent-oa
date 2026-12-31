@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createPm01Client } from '../src/identity/pm01.ts'
-import { createPm01Session } from '../src/identity/pm01-session.ts'
+import { createPm01Session, createSameOriginPm01Session } from '../src/identity/pm01-session.ts'
 
 const A = appointment('a', '合成甲'), B = appointment('b', '合成乙')
 const login = { accessToken: 'synthetic-in-memory-a', expiresAtMs: 2_000 }
@@ -61,6 +61,46 @@ test('no request without trusted session; a confirmed profile is cloned and cred
   assert.equal(f.requests[0].token, login.accessToken)
 })
 
+test('the separate same-origin session never accepts a bearer or passes session metadata to the transport', async () => {
+  const states = [], calls = []
+  const controller = createSameOriginPm01Session({
+    readProfile(...args) {
+      calls.push(['read', ...args]); return Promise.resolve(ok(calls.length === 1 ? profile() : profile(B, 8)))
+    },
+    switchContext(...args) {
+      calls.push(['switch', ...args]); return Promise.resolve(ok({ context: B, rowVersion: 8 }))
+    },
+  }, state => states.push(state), { now: () => 1_000, newKey: () => 'synthetic-cookie-command', schedule: () => () => {} })
+  await controller.start(login)
+  assert.equal(states.at(-1).kind, 'expired')
+  assert.equal(calls.length, 0)
+  await controller.start({ expiresAtMs: 2_000 })
+  assert.equal(states.at(-1).kind, 'ready')
+  await controller.select(B.appointmentId)
+  assert.deepEqual(calls.map(([method]) => method), ['read', 'switch', 'read'])
+  assert.deepEqual(Object.keys(calls[0][1]), ['signal'])
+  assert.deepEqual(calls[1][1], { appointmentId: B.appointmentId, expectedRowVersion: 7, idempotencyKey: 'synthetic-cookie-command' })
+  assert.deepEqual(Object.keys(calls[1][2]), ['signal'])
+  assert.deepEqual(states.at(-1).profile, profile(B, 8))
+})
+
+test('the same-origin session discards an old in-flight profile after local expiry', async () => {
+  const states = []; let now = 1_000; let finishRead; let signal
+  const controller = createSameOriginPm01Session({
+    readProfile(options) { signal = options.signal; return new Promise(resolve => { finishRead = resolve }) },
+    switchContext() { assert.fail('No profile means no switch') },
+  }, state => states.push(state), { now: () => now, schedule: () => () => {} })
+  const reading = controller.start({ expiresAtMs: 2_000 })
+  assert.equal(states.at(-1).kind, 'loading')
+  now = 2_000
+  controller.checkExpiry()
+  assert.equal(signal.aborted, true)
+  finishRead(ok(profile()))
+  await reading
+  assert.equal(states.at(-1).kind, 'expired')
+  assert.equal(states.some(state => state.kind === 'ready'), false)
+})
+
 test('only explicitly selected listed appointment can switch; CAS and one key are used and old state is cleared', async () => {
   const f = fixture(); await f.start()
   await f.controller.select('11111111-0000-4000-8000-000000000000')
@@ -79,6 +119,7 @@ test('only explicitly selected listed appointment can switch; CAS and one key ar
   f.pending().resolve(ok(profile(B, 8, [B])))
   await change
   assert.deepEqual(f.last().profile, profile(B, 8, [B]))
+  assert.equal(f.last().message, '已切换任职，并从服务端重新读取当前任职。')
   assert.equal(f.requests.filter(r => r.method === 'POST').length, 1)
 })
 
@@ -92,6 +133,55 @@ test('separate refreshed visibility is decisive after a write, including an inac
   assert.equal(f.last().kind, 'ready')
   assert.equal(f.last().profile.context, null)
   assert.deepEqual(f.last().profile.appointments, [A])
+  assert.equal(f.last().message, '任职切换请求已获服务端确认，但没有可显示的当前任职。')
+})
+
+test('acknowledged switch with an unverified fresh profile clears the view and offers refresh only', async () => {
+  for (const response of [failed('network'), denied('ACCESS_DENIED'), ok(profile(A, 7)), new Error(login.accessToken)]) {
+    const f = fixture(); await f.start()
+    const op = f.controller.select(B.appointmentId)
+    f.pending().resolve(ok({ context: B, rowVersion: 8 }))
+    await Promise.resolve()
+    assert.deepEqual(f.last(), { kind: 'switching' })
+    if (response instanceof Error) f.pending().reject(response)
+    else f.pending().resolve(response)
+    await op
+    assert.deepEqual(f.last(), {
+      kind: 'error', message: '任职切换请求已获服务端确认，但暂时无法核对当前任职。请刷新任职；不会自动重发切换。',
+    })
+    await f.controller.select(B.appointmentId)
+    assert.deepEqual(f.requests.map(r => r.method), ['GET', 'POST', 'GET'])
+    const refresh = f.controller.refresh()
+    f.pending().resolve(ok(profile(B, 8, [B])))
+    await refresh
+    assert.deepEqual(f.last().profile, profile(B, 8, [B]))
+    assert.deepEqual(f.requests.map(r => r.method), ['GET', 'POST', 'GET', 'GET'])
+  }
+})
+
+test('a newer visible context is not described as the switch result', async () => {
+  const f = fixture(); await f.start()
+  const op = f.controller.select(B.appointmentId)
+  f.pending().resolve(ok({ context: B, rowVersion: 8 }))
+  await Promise.resolve()
+  f.pending().resolve(ok(profile(A, 9, [A])))
+  await op
+  assert.deepEqual(f.last(), {
+    kind: 'ready', profile: profile(A, 9, [A]), message: '服务器已更新任职状态，请核对当前任职。',
+  })
+})
+
+test('expired credentials on the post-switch profile read do not show an acknowledgement or allow a refresh', async () => {
+  const f = fixture(); await f.start()
+  const op = f.controller.select(B.appointmentId)
+  f.pending().resolve(ok({ context: B, rowVersion: 8 }))
+  await Promise.resolve()
+  f.pending().resolve(denied('AUTH_REQUIRED'))
+  await op
+  assert.deepEqual(f.last(), { kind: 'expired' })
+  assert.equal(f.timers[0].cancelled, true)
+  await f.controller.refresh()
+  assert.deepEqual(f.requests.map(r => r.method), ['GET', 'POST', 'GET'])
 })
 
 test('regressed server versions or conflicting equal-version contexts never resurrect previous scope', async () => {

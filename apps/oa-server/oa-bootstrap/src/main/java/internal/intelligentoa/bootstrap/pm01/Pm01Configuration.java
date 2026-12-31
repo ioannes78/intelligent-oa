@@ -80,16 +80,20 @@ class Pm01Configuration {
         pg.setSslMode(s.lab ? "disable" : "verify-full");
         pg.setConnectTimeout(3);
         pg.setSocketTimeout(8);
+        return new HikariDataSource(poolConfig(pg, "oa-pm01", 8));
+    }
+
+    static HikariConfig poolConfig(PGSimpleDataSource pg, String name, int capacity) {
         HikariConfig pool = new HikariConfig();
-        pool.setPoolName("oa-pm01");
+        pool.setPoolName(name);
         pool.setDataSource(pg);
-        pool.setMaximumPoolSize(8);
+        pool.setMaximumPoolSize(capacity);
         pool.setMinimumIdle(0);
         pool.setInitializationFailTimeout(-1);
         pool.setConnectionTimeout(3500);
         pool.setAutoCommit(true);
         pool.setTransactionIsolation("TRANSACTION_READ_COMMITTED");
-        return new HikariDataSource(pool);
+        return pool;
     }
 
     @Bean
@@ -100,8 +104,24 @@ class Pm01Configuration {
     @Bean
     Pm01Controller.Operations pm01Operations(@Qualifier("pm01Pool") HikariDataSource pool, Settings settings,
                                               @Qualifier("pm01Authority") SelfServicePolicy authority) {
-        // Authority comes only from PostgreSQL; there is no request- or IdP-derived grant.
-        TenantTransactions.ConnectionCheck runtimeRole = tx -> {
+        var context = new IdentityContextService(new TenantTransactions(pool, runtimeRole()),
+                new IdentityDirectory(Map.of(settings.issuer.toString(), settings.tenant)), new IdentityAudit(), authority);
+        return new Pm01Controller.Operations() {
+            @Override
+            public IdentityContextService.ProfileView profile(AuthenticatedSession session, RequestIds ids) {
+                return context.profile(session, ids);
+            }
+            @Override
+            public IdentityContextService.ContextView select(AuthenticatedSession session, UUID appointment, long expected,
+                                                              String key, RequestIds ids) {
+                return context.select(session, appointment, expected, key, ids);
+            }
+        };
+    }
+
+    /** Also used by the opt-in pool fixture. This check grants no data authority. */
+    static TenantTransactions.ConnectionCheck runtimeRole() {
+        return tx -> {
             try (var statement = tx.prepareStatement("""
                     SELECT EXISTS (SELECT FROM pg_catalog.pg_roles AS r
                         WHERE r.rolname = 'oa_runtime' AND current_user = r.rolname AND session_user = r.rolname
@@ -114,22 +134,9 @@ class Pm01Configuration {
                             WHERE n.nspname IN ('iam', 'ops') AND c.relkind IN ('r', 'p')
                             AND pg_catalog.pg_has_role(r.oid, c.relowner, 'MEMBER')))
                     """); var row = statement.executeQuery()) {
-                if (!row.next() || !row.getBoolean(1)) {
+                if (!row.next() || !row.getBoolean(1) || row.wasNull() || row.next()) {
                     throw new ApiProtocol.Failure(ApiProtocol.ErrorCode.DEPENDENCY_UNAVAILABLE);
                 }
-            }
-        };
-        var context = new IdentityContextService(new TenantTransactions(pool, runtimeRole),
-                new IdentityDirectory(Map.of(settings.issuer.toString(), settings.tenant)), new IdentityAudit(), authority);
-        return new Pm01Controller.Operations() {
-            @Override
-            public IdentityContextService.ProfileView profile(AuthenticatedSession session, RequestIds ids) {
-                return context.profile(session, ids);
-            }
-            @Override
-            public IdentityContextService.ContextView select(AuthenticatedSession session, UUID appointment, long expected,
-                                                              String key, RequestIds ids) {
-                return context.select(session, appointment, expected, key, ids);
             }
         };
     }

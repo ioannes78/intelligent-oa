@@ -48,8 +48,7 @@ final class Pm01Controller {
         var ids = ids(request);
         try {
             var session = authenticate(request);
-            if (request.getQueryString() != null || request.getContentLengthLong() > 0
-                    || request.getHeader(HttpHeaders.TRANSFER_ENCODING) != null) throw new Failure(INVALID_REQUEST);
+            validateProfileRequest(request);
             return success(ids, service.profile(session, ids));
         } catch (Failure failure) {
             return rejection(ids, failure);
@@ -75,7 +74,12 @@ final class Pm01Controller {
         return authentication.authenticate(header.substring(7));
     }
 
-    private static Command parse(HttpServletRequest request) {
+    static void validateProfileRequest(HttpServletRequest request) {
+        if (request.getQueryString() != null || request.getContentLengthLong() > 0
+                || request.getHeader(HttpHeaders.TRANSFER_ENCODING) != null) throw new Failure(INVALID_REQUEST);
+    }
+
+    static Command parse(HttpServletRequest request) {
         if (request.getQueryString() != null || request.getContentLengthLong() > MAX_BODY_BYTES
                 || request.getHeader(HttpHeaders.CONTENT_ENCODING) != null) throw new Failure(INVALID_REQUEST);
         String contentType = only(request, HttpHeaders.CONTENT_TYPE, INVALID_REQUEST);
@@ -106,7 +110,7 @@ final class Pm01Controller {
         }
     }
 
-    private static RequestIds ids(HttpServletRequest request) {
+    static RequestIds ids(HttpServletRequest request) {
         var received = Collections.list(request.getHeaders("X-Request-Id"));
         return ApiProtocol.requestIds(received.size() == 1 ? received.getFirst() : null);
     }
@@ -134,5 +138,5 @@ final class Pm01Controller {
         ContextView select(AuthenticatedSession session, UUID appointment, long expected, String key, RequestIds ids);
     }
 
-    private record Command(UUID appointment, long version, String key) {}
+    record Command(UUID appointment, long version, String key) {}
 }

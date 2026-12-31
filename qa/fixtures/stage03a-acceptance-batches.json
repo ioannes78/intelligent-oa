@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "state": "PLAN-ONLY",
+  "batches": [
+    {
+      "id": "identity",
+      "requires": ["identity-inputs", "identity-configuration", "isolated-runtime"],
+      "lanes": [
+        {"id": "login", "qa": ["QA-IAM-01", "QA-IAM-02", "QA-SEC-03", "QA-SEC-06"]},
+        {"id": "context", "qa": ["QA-ORG-01", "QA-ORG-04", "QA-IAM-03", "QA-IAM-06", "QA-SEC-04"]}
+      ]
+    },
+    {
+      "id": "business",
+      "requires": ["isolated-runtime", "governed-authorization", "least-privilege-runtime"],
+      "lanes": [
+        {"id": "directory-organization", "qa": ["QA-ORG-01", "QA-ORG-02", "QA-ORG-03", "QA-ORG-04", "QA-ORG-06", "QA-ORG-07", "QA-ORG-08", "QA-ORG-16", "QA-IAM-03", "QA-IAM-05", "QA-IAM-06", "QA-SEC-01", "QA-SEC-04", "QA-SEC-06", "QA-SEC-08"]},
+        {"id": "grants", "qa": ["QA-ORG-03", "QA-ORG-05", "QA-ORG-08", "QA-IAM-04", "QA-IAM-05", "QA-SEC-04", "QA-SEC-08"]},
+        {"id": "audit-and-export", "qa": ["QA-ORG-01", "QA-ORG-06", "QA-ORG-07", "QA-ORG-14", "QA-IAM-04", "QA-IAM-06", "QA-SEC-01", "QA-SEC-04", "QA-SEC-05", "QA-SEC-06", "QA-SEC-08"]}
+      ]
+    }
+  ]
+}

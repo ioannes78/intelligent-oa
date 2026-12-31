@@ -105,8 +105,8 @@ def build(java_home, mvn, m2, cache, run):
           'package'], java_source, env, run / 'maven.log')
     call(['npm', 'ci', '--offline', '--ignore-scripts', '--no-audit', '--no-fund'], web_source, env, run / 'npm.log')
     call(['npm', 'run', 'build'], web_source, env, run / 'npm.log')
-    call(['node', '--test', 'tests/pm01.test.mjs', 'tests/pm01-session.test.mjs'],
-         web_source, env, run / 'web-tests.log')
+    call(['node', '--test', 'tests/pm01.test.mjs', 'tests/pm01-session.test.mjs', 'tests/pm01-page.test.mjs',
+          'tests/pm01-web-session.test.mjs'], web_source, env, run / 'web-tests.log')
 
 
 def main(argv=None):

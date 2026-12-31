@@ -1,0 +1,260 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { registerHooks } from 'node:module'
+import test from 'node:test'
+
+const app = readFileSync(new URL('../src/app/App.vue', import.meta.url), 'utf8')
+const entry = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8')
+const wiringUrl = new URL('../src/app/pm01-page-session.ts', import.meta.url)
+const wiring = readFileSync(wiringUrl, 'utf8')
+// Match Vite's extensionless TypeScript imports for this one module, without installing tooling.
+const hooks = registerHooks({ resolve(specifier, context, next) {
+  if (context.parentURL === wiringUrl.href && /^\.\.\/identity\/pm01(?:-session|-web-session)?$/.test(specifier)) {
+    return next(`${specifier}.ts`, context)
+  }
+  return next(specifier, context)
+} })
+const { createPm01PageSession } = await import(wiringUrl.href)
+hooks.deregister()
+
+const origin = 'https://oa.example.test:8443'
+const marker = '1234567890abcdef1234567890abcdef'
+const csrf = 'synthetic_csrf-123'
+const ids = { requestId: 'test-request', traceId: '11111111-0000-4000-8000-000000000001' }
+const appointment = {
+  appointmentId: '11111111-0000-4000-8000-00000000000a', companyId: '11111111-0000-4000-8000-00000000000b',
+  companyName: '合成公司', departmentId: '11111111-0000-4000-8000-00000000000c', departmentName: '合成部门',
+  positionId: '11111111-0000-4000-8000-00000000000d', positionName: '合成岗位', primary: true,
+}
+const profile = { appointments: [appointment], context: null, rowVersion: 0 }
+const json = (body, status = 200) => new Response(JSON.stringify(body), {
+  status, headers: { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' },
+})
+const ok = data => json({ ...ids, data })
+const metadata = (expiresAtMs = Date.now() + 60_000) => json({ ...ids, meta: {}, data: {
+  expiresAtMs, sessionMarker: marker, csrfToken: csrf,
+} })
+const denied = () => json({ ...ids, error: { code: 'AUTH_REQUIRED', safeMessage: '请重新登录。', retryable: false } }, 401)
+const unavailable = () => json({ ...ids, error: { code: 'DEPENDENCY_UNAVAILABLE', safeMessage: '所需服务暂不可用。', retryable: true } }, 503)
+const logoutAck = () => new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } })
+
+function fixture(t, { enabled = true, pageOrigin = origin } = {}) {
+  const states = [], requests = [], navigations = []
+  globalThis.location = { origin: pageOrigin, href: `${pageOrigin}/?next=https://example.invalid#x`,
+    assign: value => navigations.push(value) }
+  t.after(() => { delete globalThis.location })
+  t.mock.method(globalThis, 'fetch', (url, init) => new Promise((resolve, reject) => {
+    requests.push({ url, init, resolve, reject })
+  }))
+  const page = createPm01PageSession(enabled, state => states.push(state))
+  t.after(() => page.deactivate())
+  const paths = () => requests.map(request => `${request.init.method} ${new URL(request.url, origin).pathname}`)
+  async function startProfile() {
+    const starting = page.activate()
+    requests.at(-1).resolve(metadata())
+    await new Promise(setImmediate)
+    return { starting, reading: requests.at(-1) }
+  }
+  async function start() {
+    const { starting, reading } = await startProfile()
+    reading.resolve(ok(profile))
+    await starting
+    assert.equal(page.state.kind, 'ready')
+  }
+  return { page, states, requests, navigations, paths, startProfile, start }
+}
+
+function expectRequest(request, { sessionMarker = null, csrfToken = null } = {}) {
+  assert.equal(request.init.mode, 'same-origin')
+  assert.equal(request.init.credentials, 'same-origin')
+  assert.equal(request.init.redirect, 'error')
+  assert.equal(request.init.cache, 'no-store')
+  assert.equal(request.init.referrerPolicy, 'no-referrer')
+  assert.equal(request.init.headers.has('authorization'), false)
+  assert.equal(request.init.headers.get('x-oa-web-session'), sessionMarker)
+  assert.equal(request.init.headers.get('x-csrf-token'), csrfToken)
+}
+
+test('the real Vue entry defaults off and has no bearer, storage or synthetic login fallback', () => {
+  assert.match(entry, /createApp\(App\)\.mount\(/)
+  assert.match(app, /createPm01PageSession\(import\.meta\.env\.VITE_PM01_WEB_SESSION_ENABLED === 'true'/)
+  assert.match(app, /case 'disabled': return '登录尚未配置。此环境无法登录或选择任职。'/)
+  assert.match(app, /v-if="mayLogIn \|\| sessionControls" class="actions"/)
+  assert.doesNotMatch(app + wiring, /createPm01Client|createPm01Session|BrowserSession|accessToken|\/api\/|localStorage|sessionStorage|indexedDB|v-html|defineProps/)
+})
+
+test('Vue shows only independent ready data and distinguishes confirmed local logout', () => {
+  assert.match(app, /role="status"[^>]*>\{\{ statusText \}\}/)
+  assert.match(app, /<template v-if="ready">\s*<section class="context"/)
+  assert.match(app, /<dl v-if="ready\.profile\.context"/)
+  assert.match(app, /@change="chooseAppointment\(appointment\)"/)
+  assert.match(app, /@click="confirmAppointment"/)
+  assert.match(app, /case 'logout-confirmed': return '服务器已确认本地注销；未确认身份提供方会话退出或令牌撤销。'/)
+  assert.match(app, /case 'logout-unconfirmed': return '已隐藏任职，但无法确认服务器已注销本地会话。不会自动重试。'/)
+  assert.match(app, /panel\.value\.hidden = true\s+session\.deactivate\(\)/)
+})
+
+test('disabled HTTPS runs no requests, writes or navigation', async t => {
+  const f = fixture(t, { enabled: false })
+  await f.page.activate()
+  f.page.beginLogin()
+  await f.page.refresh()
+  await f.page.select(appointment.appointmentId)
+  await f.page.logout()
+  assert.equal(f.page.state.kind, 'disabled')
+  assert.deepEqual(f.states, [])
+  assert.deepEqual(f.requests, [])
+  assert.deepEqual(f.navigations, [])
+})
+
+test('explicitly enabled but non-HTTPS fails closed before any request or navigation', async t => {
+  const f = fixture(t, { pageOrigin: 'http://oa.example.test' })
+  await f.page.activate()
+  f.page.beginLogin()
+  assert.equal(f.page.state.kind, 'disabled')
+  assert.deepEqual(f.requests, [])
+  assert.deepEqual(f.navigations, [])
+})
+
+test('metadata denial gates explicit navigation to the fixed HTTPS login endpoint', async t => {
+  const f = fixture(t)
+  f.page.beginLogin()
+  const starting = f.page.activate()
+  f.page.beginLogin()
+  assert.deepEqual(f.navigations, [])
+  assert.equal(f.page.state.kind, 'checking')
+  f.requests[0].resolve(denied())
+  await starting
+  assert.equal(f.page.state.kind, 'signed-out')
+  f.page.beginLogin()
+  f.page.beginLogin()
+  assert.deepEqual(f.paths(), ['GET /oidc/pm01/session'])
+  assert.deepEqual(f.navigations, [`${origin}/oidc/pm01/login`])
+  assert.equal(f.page.state.kind, 'redirecting')
+})
+
+test('metadata, profile, explicit switch, independent profile and local logout use only bound cookie requests', async t => {
+  const f = fixture(t)
+  const { starting, reading } = await f.startProfile()
+  assert.equal(f.page.state.kind, 'loading')
+  assert.equal(f.states.some(state => 'profile' in state), false)
+  expectRequest(f.requests[0])
+  expectRequest(reading, { sessionMarker: marker })
+  await f.page.select(appointment.appointmentId)
+  assert.equal(f.requests.length, 2)
+  reading.resolve(ok(profile))
+  await starting
+  assert.deepEqual(f.page.state.profile, profile)
+
+  const switching = f.page.select(appointment.appointmentId)
+  const write = f.requests.at(-1)
+  assert.equal(f.page.state.kind, 'switching')
+  await f.page.select(appointment.appointmentId)
+  expectRequest(write, { sessionMarker: marker, csrfToken: csrf })
+  assert.equal(write.init.headers.get('if-match'), '"0"')
+  assert.match(write.init.headers.get('idempotency-key'), /^[a-f0-9-]{36}$/)
+  assert.deepEqual(JSON.parse(write.init.body), { appointmentId: appointment.appointmentId })
+  write.resolve(ok({ context: appointment, rowVersion: 1 }))
+  await new Promise(setImmediate)
+  assert.deepEqual(f.page.state, { kind: 'switching' })
+  const verification = f.requests.at(-1)
+  expectRequest(verification, { sessionMarker: marker })
+  verification.resolve(ok({ ...profile, context: appointment, rowVersion: 1 }))
+  await switching
+  assert.equal(f.page.state.profile.context.appointmentId, appointment.appointmentId)
+
+  const loggingOut = f.page.logout()
+  assert.deepEqual(f.page.state, { kind: 'logout-pending' })
+  await f.page.logout()
+  await f.page.refresh()
+  const logout = f.requests.at(-1)
+  expectRequest(logout, { sessionMarker: marker, csrfToken: csrf })
+  assert.equal(logout.init.body, undefined)
+  logout.resolve(logoutAck())
+  await loggingOut
+  assert.equal(f.page.state.kind, 'logout-confirmed')
+  assert.deepEqual(f.paths(), ['GET /oidc/pm01/session', 'GET /oidc/pm01/me', 'POST /oidc/pm01/me/context',
+    'GET /oidc/pm01/me', 'POST /oidc/pm01/logout'])
+  assert.equal(JSON.stringify(f.states).includes(marker), false)
+  assert.equal(JSON.stringify(f.states).includes(csrf), false)
+})
+
+test('profile denial discards the binding without re-reading metadata or using a stale marker', async t => {
+  const f = fixture(t)
+  await f.start()
+  const refreshing = f.page.refresh()
+  assert.deepEqual(f.page.state, { kind: 'loading' })
+  f.requests.at(-1).resolve(denied())
+  await refreshing
+  assert.deepEqual(f.page.state, { kind: 'expired' })
+  f.page.checkExpiry()
+  await f.page.refresh()
+  await f.page.select(appointment.appointmentId)
+  await f.page.logout()
+  f.page.deactivate()
+  await f.page.activate()
+  assert.deepEqual(f.paths(), ['GET /oidc/pm01/session', 'GET /oidc/pm01/me', 'GET /oidc/pm01/me'])
+  assert.deepEqual(f.navigations, [])
+})
+
+test('expiry during metadata bootstrap fails closed before reading profile', async t => {
+  const f = fixture(t)
+  const starting = f.page.activate()
+  f.requests[0].resolve(metadata(Date.now() - 1000))
+  await starting
+  assert.deepEqual(f.page.state, { kind: 'expired' })
+  assert.deepEqual(f.paths(), ['GET /oidc/pm01/session'])
+})
+
+test('retryable write failure and denied logout are not retried or reported as success', async t => {
+  const f = fixture(t)
+  await f.start()
+  const switching = f.page.select(appointment.appointmentId)
+  f.requests.at(-1).resolve(unavailable())
+  await switching
+  assert.equal(f.page.state.kind, 'error')
+  assert.equal('profile' in f.page.state, false)
+  await f.page.select(appointment.appointmentId)
+  assert.deepEqual(f.paths(), ['GET /oidc/pm01/session', 'GET /oidc/pm01/me', 'POST /oidc/pm01/me/context'])
+  const loggingOut = f.page.logout()
+  f.requests.at(-1).resolve(denied())
+  await loggingOut
+  assert.deepEqual(f.page.state, { kind: 'logout-unconfirmed' })
+  await f.page.logout()
+  await f.page.refresh()
+  assert.equal(f.requests.length, 4)
+  assert.equal(f.states.some(state => state.kind === 'logout-confirmed'), false)
+})
+
+test('leaving during logout detaches the page and ignores even a late 204', async t => {
+  const f = fixture(t)
+  await f.start()
+  const loggingOut = f.page.logout()
+  const logout = f.requests.at(-1)
+  f.page.deactivate()
+  assert.equal(logout.init.signal.aborted, true)
+  await f.page.activate()
+  logout.resolve(logoutAck())
+  await loggingOut
+  assert.deepEqual(f.page.state, { kind: 'logout-unconfirmed' })
+  assert.deepEqual(f.paths(), ['GET /oidc/pm01/session', 'GET /oidc/pm01/me', 'POST /oidc/pm01/logout'])
+})
+
+test('page leave and restore ignore late bootstrap or profile responses without rebinding', async t => {
+  for (const afterMetadata of [false, true]) {
+    await t.test(afterMetadata ? 'profile in flight' : 'metadata in flight', async t => {
+      const f = fixture(t)
+      const starting = afterMetadata ? (await f.startProfile()).starting : f.page.activate()
+      await f.page.activate() // A duplicate pageshow before pagehide must not bootstrap twice.
+      const request = f.requests.at(-1)
+      f.page.deactivate()
+      assert.equal(request.init.signal.aborted, true)
+      await f.page.activate()
+      request.resolve(afterMetadata ? ok(profile) : metadata())
+      await starting
+      assert.equal(f.page.state.kind, 'signed-out')
+      assert.equal(f.states.some(state => state.kind === 'ready'), false)
+      assert.deepEqual(f.paths(), afterMetadata ? ['GET /oidc/pm01/session', 'GET /oidc/pm01/me'] : ['GET /oidc/pm01/session'])
+    })
+  }
+})

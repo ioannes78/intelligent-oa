@@ -1,4 +1,4 @@
-import type { Pm01Appointment, Pm01Client, Pm01Failure, Pm01Profile, Pm01Result } from './pm01'
+import type { Pm01Appointment, Pm01Client, Pm01Context, Pm01Failure, Pm01Profile, Pm01RequestOptions, Pm01Result, Pm01SwitchCommand } from './pm01'
 
 /** Supplied only by a same-origin trusted sign-in integration, never by user input or browser storage. */
 export interface BrowserSession {
@@ -13,6 +13,17 @@ export type Pm01SessionState =
   | { readonly kind: 'ready'; readonly profile: Pm01Profile; readonly message?: string }
 
 type EndState = 'signed-out' | 'expired'
+type SessionTransport<S> = {
+  readProfile(session: S, options?: Pm01RequestOptions): Promise<Pm01Result<Pm01Profile>>
+  switchContext(session: S, command: Pm01SwitchCommand, options?: Pm01RequestOptions): Promise<Pm01Result<Pm01Context>>
+}
+/** Server-confirmed expiry for a cookie-session bridge; never an OAuth credential or a permission. */
+export interface SameOriginSession { readonly expiresAtMs: number }
+/** Owns same-origin authenticated requests and protects writes with the server's CSRF contract. */
+export interface SameOriginPm01Transport {
+  readProfile(options?: Pm01RequestOptions): Promise<Pm01Result<Pm01Profile>>
+  switchContext(command: Pm01SwitchCommand, options?: Pm01RequestOptions): Promise<Pm01Result<Pm01Context>>
+}
 interface Hooks {
   readonly now?: () => number
   /** Registers a one-shot timer and returns its cancellation callback. */
@@ -25,16 +36,48 @@ const bearer = /^[A-Za-z0-9._~+/-]+=*$/
 const keyPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const sessionUnavailable = '暂时无法确认任职，请刷新任职。'
 const unconfirmedSwitch = '未能确认切换结果，请先刷新任职；不会自动重发切换。'
+const switchAcknowledged = '任职切换请求已获服务端确认'
+const switchProfileUnavailable = `${switchAcknowledged}，但暂时无法核对当前任职。请刷新任职；不会自动重发切换。`
 
-/** Owns exactly one in-memory credential and one pending operation. Never emits credentials, grants or routes. */
+/** Existing bearer path, kept for the current closed adapter and its synthetic verification. */
 export function createPm01Session(client: Pm01Client, notify: (state: Pm01SessionState) => void, hooks: Hooks = {}) {
+  return createSession<BrowserSession>({
+    readProfile: (session, options) => client.readProfile(session.accessToken, options),
+    switchContext: (session, command, options) => client.switchContext(session.accessToken, command, options),
+  }, (session, now) => {
+    const { accessToken, expiresAtMs } = session ?? {}
+    return typeof accessToken === 'string' && accessToken.length <= 16_384 && bearer.test(accessToken)
+      && validExpiry(expiresAtMs, now) ? { accessToken, expiresAtMs } : undefined
+  }, notify, hooks)
+}
+
+/** Separate, unwired controller: no bearer input, URL construction or assumed authentication. */
+export function createSameOriginPm01Session(client: SameOriginPm01Transport,
+  notify: (state: Pm01SessionState) => void, hooks: Hooks = {}) {
+  return createSession<SameOriginSession>({
+    readProfile: (_session, options) => client.readProfile(options),
+    switchContext: (_session, command, options) => client.switchContext(command, options),
+  }, (session, now) => {
+    const value = session?.expiresAtMs
+    return session && Object.keys(session).length === 1 && Object.hasOwn(session, 'expiresAtMs')
+      && validExpiry(value, now) ? { expiresAtMs: value } : undefined
+  }, notify, hooks)
+}
+
+function validExpiry(value: unknown, now: number): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > now
+}
+
+/** Owns exactly one browser-session binding and one pending operation. */
+function createSession<S extends SameOriginSession>(client: SessionTransport<S>,
+  normalize: (session: S, now: number) => S | undefined, notify: (state: Pm01SessionState) => void, hooks: Hooks) {
   const now = hooks.now ?? Date.now
   const schedule = hooks.schedule ?? ((task, delayMs) => {
     const handle = setTimeout(task, delayMs)
     return () => clearTimeout(handle)
   })
   const newKey = hooks.newKey ?? (() => globalThis.crypto.randomUUID())
-  let credential: BrowserSession | undefined
+  let credential: Readonly<S> | undefined
   let pending: AbortController | undefined
   let cancelExpiry: (() => void) | undefined
   let latest: { version: number; appointmentId: string | null } | undefined
@@ -64,7 +107,7 @@ export function createPm01Session(client: Pm01Client, notify: (state: Pm01Sessio
     if (credential && credential.expiresAtMs <= now()) end('expired')
   }
 
-  function armExpiry(session: BrowserSession) {
+  function armExpiry(session: Readonly<S>) {
     const interval = Math.min(MAX_TIMER_MS, session.expiresAtMs - now())
     if (interval <= 0) {
       end('expired')
@@ -117,38 +160,51 @@ export function createPm01Session(client: Pm01Client, notify: (state: Pm01Sessio
 
   async function load(op: Operation, afterSwitch = false) {
     if (!current(op)) return
+    const unavailable = afterSwitch ? switchProfileUnavailable : sessionUnavailable
     let response: Pm01Result<Pm01Profile>
     try {
-      response = await client.readProfile(op.session.accessToken, { signal: op.controller.signal })
+      response = await client.readProfile(op.session, { signal: op.controller.signal })
     } catch {
-      if (current(op)) finish({ kind: 'error', message: sessionUnavailable })
+      if (current(op)) finish({ kind: 'error', message: unavailable })
       return
     }
     if (!current(op)) return
-    if (!response.ok) { reject(response.error, false); return }
+    if (!response.ok) {
+      // An acknowledged write is not a readable current profile; expiry still takes precedence.
+      if (afterSwitch && !(response.error.kind === 'server' && response.error.code === 'AUTH_REQUIRED')) {
+        finish({ kind: 'error', message: unavailable })
+      } else {
+        reject(response.error, false)
+      }
+      return
+    }
     const profile = freezeProfile(response.data) // Own a snapshot; the transport's objects are not UI state.
     const appointmentId = profile.context?.appointmentId.toLowerCase() ?? null
     if (latest && (profile.rowVersion < latest.version || profile.rowVersion === latest.version
       && appointmentId !== null && latest.appointmentId !== null && appointmentId !== latest.appointmentId)) {
-      finish({ kind: 'error', message: sessionUnavailable })
+      finish({ kind: 'error', message: unavailable })
       return
     }
-    const message = afterSwitch && (appointmentId === null || profile.rowVersion !== latest?.version)
-      ? '服务器已更新任职状态，请核对当前任职。' : undefined
+    let message: string | undefined
+    if (afterSwitch) {
+      if (appointmentId === null) message = `${switchAcknowledged}，但没有可显示的当前任职。`
+      else if (profile.rowVersion !== latest?.version) message = '服务器已更新任职状态，请核对当前任职。'
+      else message = '已切换任职，并从服务端重新读取当前任职。'
+    }
     if (!latest || profile.rowVersion > latest.version || appointmentId !== null) {
       latest = { version: profile.rowVersion, appointmentId }
     }
     finish({ kind: 'ready', profile, message })
   }
 
-  async function start(session: BrowserSession) {
+  async function start(session: S) {
     clear()
-    if (!session || typeof session.accessToken !== 'string' || session.accessToken.length > 16_384
-      || !bearer.test(session.accessToken) || !Number.isSafeInteger(session.expiresAtMs) || session.expiresAtMs <= now()) {
+    const valid = normalize(session, now())
+    if (!valid) {
       end('expired')
       return
     }
-    credential = Object.freeze({ accessToken: session.accessToken, expiresAtMs: session.expiresAtMs })
+    credential = Object.freeze(valid)
     armExpiry(credential)
     await refresh()
   }
@@ -179,7 +235,7 @@ export function createPm01Session(client: Pm01Client, notify: (state: Pm01Sessio
     if (!keyPattern.test(idempotencyKey)) { finish({ kind: 'error', message: '当前环境无法安全发起任职切换。' }); return }
     let response: Awaited<ReturnType<Pm01Client['switchContext']>>
     try {
-      response = await client.switchContext(op.session.accessToken, {
+      response = await client.switchContext(op.session, {
         appointmentId: target.appointmentId, expectedRowVersion: profile.rowVersion, idempotencyKey,
       }, { signal: op.controller.signal })
     } catch {

@@ -1,6 +1,14 @@
-# 智能 OA — Stage 02-C 隔离工程骨架
+# 智能 OA — 03‑A 开发分支
 
-内部自用优先，非正式产品。依据 OA-DESIGN-BL-V1.0、OA-DD-BL-V1.0 和 EB-02。18 个 OA 模块保留职责与构建声明，17 个为空模块，不包含正式业务实现。未克隆、未连接 GitHub，无生产数据、真实模型、真实外部接口、有效凭证。
+仅开发与验收准备，非生产版本。本分支 `stage03/03-a-local` 只覆盖首批 22 项 P0；不从 `main` 或固定 V8 基线接续本批开发。
+
+- 接手先读[交接记录](docs/project/HANDOVER.md)、[当前状态](docs/project/PROJECT_STATUS.md)和[环境说明](docs/project/ENVIRONMENT.md)。
+- PM‑01 OIDC／同源会话与 PM‑04 组织读取、PM‑07 授权决定、PM‑55 审计查询已接入候选入口，默认关闭。数据库独立 SQL 44/44、JDBC 3/3 和 Keycloak 回环 HTTPS 切片分别留证；不等于整链路验收。
+- [产品 QA](docs/stage03/03a-qa-evidence.md) 仍为 **0/22**；下一步执行[两批验收](docs/stage03/03a-final-acceptance.md)，先联调 Keycloak、PostgreSQL 与 OA，不等浏览器或容器。`C-OCI-01` 仍阻断容器验收和生产发布。
+
+## Stage 02-C 历史技术验证
+
+以下是固定 V8 前后的历史骨架及 PoC 指引，不代表当前分支状态。不要用历史冒烟替代 03‑A 验收。
 
 ## 离线检查
 `bash scripts/dev/prepare-python.sh` 重新创建当前宿主的两个离线验证虚拟环境（Agent复用预置包；Worker不继承系统包，非正式依赖锁）。`bash scripts/test/check-local.sh` 运行结构、契约及 FastAPI/Worker 冒烟。`python3 scripts/dev/preflight.py` 输出完整栈阻断状态；非零表示未就绪。

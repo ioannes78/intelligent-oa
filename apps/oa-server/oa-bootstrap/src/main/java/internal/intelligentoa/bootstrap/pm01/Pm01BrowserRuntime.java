@@ -1,0 +1,118 @@
+package internal.intelligentoa.bootstrap.pm01;
+
+import internal.intelligentoa.common.ApiProtocol.Failure;
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.Filter;
+import jakarta.servlet.http.HttpServletRequest;
+import java.net.URI;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Objects;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+
+/** Explicit direct-HTTPS opt-in. No SDK discovery, substitute provider or global security chain. */
+@Configuration(proxyBeanMethods = false)
+@ConditionalOnProperty(name = "oa.pm01.web.enabled", havingValue = "true")
+class Pm01BrowserRuntime {
+    static final String LOGIN = "/oidc/pm01/login";
+    static final String CALLBACK = "/oidc/pm01/callback";
+
+    @Bean
+    WebSettings pm01BrowserSettings(Environment env, Pm01Configuration.Settings pm01) {
+        return settings(env, pm01);
+    }
+
+    @Bean
+    Pm01WebSessionBoundary pm01BrowserBoundary(@Qualifier("pm01Authentication") Pm01Authentication authentication,
+                                                 @Qualifier("pm01Operations") Pm01Controller.Operations operations) {
+        return new Pm01WebSessionBoundary(authentication, operations, Clock.systemUTC());
+    }
+
+    @Bean
+    Pm01ServletWebSessions pm01ServletWebSessions(Pm01WebSessionBoundary boundary) {
+        return new Pm01ServletWebSessions(boundary, Clock.systemUTC());
+    }
+
+    @Bean
+    Pm01WebSessionHttp pm01BrowserHttp(Pm01WebSessionBoundary boundary, Pm01ServletWebSessions store, WebSettings web) {
+        return new Pm01WebSessionHttp(boundary, store, web.origin().toString());
+    }
+
+    @Bean
+    Pm01BrowserLoginSdk pm01BrowserLoginSdk() {
+        return (issuer, origin, human, attachment) -> Pm01SpringOidcLogin.configure(issuer, origin, human, attachment::attach);
+    }
+
+    @Bean
+    FilterRegistrationBean<Filter> pm01BrowserLoginFilter(Pm01BrowserLoginSdk sdk, Pm01ServletWebSessions store, WebSettings web) {
+        return loginFilter(sdk, store, web, Clock.systemUTC());
+    }
+
+    static FilterRegistrationBean<Filter> loginFilter(Pm01BrowserLoginSdk sdk, Pm01ServletWebSessions store, WebSettings web,
+                                                      Clock clock) {
+        Filter login = Objects.requireNonNull(sdk.configure(web.issuer(), web.origin().toString(), web.humanClientId(),
+                (request, issuer, subject, sid, accessToken, sdkDeadline) -> {
+                    if (!web.matches(request) || !web.issuer().equals(issuer)) return false;
+                    try {
+                        store.acceptCompletedCallback(request, issuer, subject, sid, accessToken, sdkDeadline,
+                                clock.instant().plus(web.ttl()));
+                        return true;
+                    } catch (Failure denied) {
+                        return false;
+                    }
+                }));
+        var bean = new FilterRegistrationBean<>(login);
+        bean.setName("pm01BrowserLoginFilter");
+        bean.setDispatcherTypes(DispatcherType.REQUEST);
+        bean.addUrlPatterns(LOGIN, CALLBACK);
+        bean.setAsyncSupported(false);
+        return bean;
+    }
+
+    static WebSettings settings(Environment env, Pm01Configuration.Settings pm01) {
+        try {
+            // This candidate has not signed off TLS termination or URL session tracking. No proxy header fallback.
+            if (!"true".equals(env.getProperty("oa.pm01.enabled")) || pm01.lab() || pm01.verifier().isEmpty()
+                    || !"https".equals(pm01.issuer().getScheme())
+                    || !"true".equals(env.getProperty("server.ssl.enabled"))
+                    || !"none".equals(env.getProperty("server.forward-headers-strategy"))
+                    || !"cookie".equals(env.getProperty("server.servlet.session.tracking-modes"))
+                    || !"true".equals(env.getProperty("server.servlet.session.cookie.http-only"))
+                    || !"true".equals(env.getProperty("server.servlet.session.cookie.secure"))
+                    || !"lax".equals(env.getProperty("server.servlet.session.cookie.same-site"))
+                    || !"/".equals(env.getProperty("server.servlet.session.cookie.path"))
+                    || !"__Host-OA_PM01".equals(env.getProperty("server.servlet.session.cookie.name"))
+                    || env.containsProperty("server.servlet.session.cookie.domain")
+                    || !"".equals(env.getProperty("server.servlet.context-path", ""))
+                    || !"".equals(env.getProperty("spring.mvc.servlet.path", ""))) throw invalid();
+            String configuredOrigin = env.getRequiredProperty("oa.pm01.web.origin");
+            var origin = URI.create(configuredOrigin);
+            if (!"https".equals(origin.getScheme()) || origin.getHost() == null || origin.getPort() == 443
+                    || origin.getPort() == 0 || origin.getPort() > 65535 || origin.getRawPath() == null
+                    || !origin.getRawPath().isEmpty() || origin.getRawQuery() != null || origin.getRawFragment() != null
+                    || !origin.getRawAuthority().equals(origin.getHost() + (origin.getPort() < 0 ? "" : ":" + origin.getPort()))
+                    || !origin.getHost().equals(origin.getHost().toLowerCase(java.util.Locale.ROOT))) throw invalid();
+            long ttl = Long.parseLong(env.getRequiredProperty("oa.pm01.web.session-ttl-seconds"));
+            if (ttl < 1 || ttl > 3600) throw invalid();
+            return new WebSettings(origin, pm01.issuer().toString(), pm01.human(), Duration.ofSeconds(ttl));
+        } catch (RuntimeException ignored) {
+            throw invalid();
+        }
+    }
+
+    private static IllegalArgumentException invalid() { return new IllegalArgumentException("Invalid PM-01 browser setup"); }
+
+    record WebSettings(URI origin, String issuer, String humanClientId, Duration ttl) {
+        boolean matches(HttpServletRequest request) {
+            return request != null && request.isSecure() && "https".equals(request.getScheme())
+                    && origin.getHost().equalsIgnoreCase(request.getServerName())
+                    && (origin.getPort() == -1 ? 443 : origin.getPort()) == request.getServerPort()
+                    && "".equals(request.getContextPath());
+        }
+    }
+}
