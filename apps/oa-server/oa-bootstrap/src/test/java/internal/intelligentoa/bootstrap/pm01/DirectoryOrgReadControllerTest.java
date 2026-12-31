@@ -120,11 +120,13 @@ class DirectoryOrgReadControllerTest {
             assertEquals(401, missing.getStatus());
             assertEquals("Bearer", missing.getHeader("WWW-Authenticate"));
             assertRejection(missing, "AUTH_REQUIRED");
-            var injection = mvc.perform(get(ORGS + "?companyId=synthetic").header("Authorization", AUTH))
-                    .andReturn().getResponse();
-            assertEquals(400, injection.getStatus());
-            assertRejection(injection, "INVALID_REQUEST");
-            assertEquals(0, reads.get());
+            for (var injectedScope : List.of("companyId", "tenantId")) {
+                var injection = mvc.perform(get(ORGS + "?pageSize=1&" + injectedScope + "=" + DEPARTMENT)
+                        .header("Authorization", AUTH)).andReturn().getResponse();
+                assertEquals(400, injection.getStatus());
+                assertRejection(injection, "INVALID_REQUEST");
+                assertEquals(0, reads.get());
+            }
 
             var result = mvc.perform(get(ORGS + "?pageSize=1&cursor=" + CURSOR).header("Authorization", AUTH)
                     .header("X-Request-Id", "synthetic-r1")).andReturn().getResponse();

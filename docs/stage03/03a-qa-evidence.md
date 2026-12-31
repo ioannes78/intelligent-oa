@@ -3,8 +3,9 @@
 **产品 QA：0/22 已验收，22/22 `NOT-RUN`。** 仅覆盖获批的 03-A P0；编号和归属以 [BL-05 ORG/IAM](../baseline/OA-DESIGN-BL-V1.0/BL-05.md#L311-L341)、[BL-05 SEC](../baseline/OA-DESIGN-BL-V1.0/BL-05.md#L484-L495)、[DEL-14 ORG/IAM](../baseline/OA-DD-BL-V1.0/DEL-14.md#L23-L53) 与 [DEL-14 SEC](../baseline/OA-DD-BL-V1.0/DEL-14.md#L196-L207) 为准。此表记录每项已有的**切片证据**，不重定义 QA、AT 或各入口的批准范围。
 
 - **真实数据库切片**：[PostgreSQL 批次 44/44](03a-db-verification-result.md) 已通过主库 V001–V016、目录库 V001–V005 及所列 SQL 断言；以下带 FIXTURE 的 SQL 验证器已实跑；[JDBC 单独批次](03a-jdbc-verification-result.md) 的双连接围栏和 Hikari 复用另已通过 3/3。此切片不是对任何一行的完整产品验收。
+- **真实身份 API 切片**：[OA、Keycloak、PostgreSQL 回环 8/8](03a-pm01-native-api-result.md)，覆盖 IAM-01/03、ORG-01、SEC-03/04 的 Bearer 认证、选岗、跨租户拒绝、TLS、IdP 会话撤销和审计持久化；未验证浏览器、Cookie、MFA、重置、完整多租户应用或正式权限。
 - **OFFLINE**：已运行的合成单元、代理或 Mock 测试。**STATIC**：仅检查契约、配置或源码。**HISTORICAL**：已有真实组件隔离冒烟，不是现版本端到端验收。**FIXTURE**：验证器入口，执行状态按上方实测记录区分。冒烟、编译和测试跳过都不能替代产品 QA。
-- Java 链接指向离线构建中的用例，最近一次[合并离线构建](03a-local-implementation.md#github-同步前复核) 为 453 通过、3 个真库测试按配置跳过；同 3 项另在独立回环批实测通过。历史原始日志和敏感输入保留于 Git 外，不作为仓库附件。以下链接是定位入口，其他支撑证据见 [实施记录](03a-local-implementation.md)；一项测试可支撑多行，但不重复计为验收。
+- Java 链接指向离线构建中的用例，最近一次[合并离线构建](03a-local-implementation.md) 为 456 通过、3 个真库测试按配置跳过；同 3 项另在独立回环批实测通过。历史原始日志和敏感输入保留于 Git 外，不作为仓库附件。以下链接是定位入口，其他支撑证据见 [实施记录](03a-local-implementation.md)；一项测试可支撑多行，但不重复计为验收。
 
 | 原 QA | 适用入口或边界 | 已有切片证据 | 尚缺的验收证据 | 产品 QA |
 |---|---|---|---|---|

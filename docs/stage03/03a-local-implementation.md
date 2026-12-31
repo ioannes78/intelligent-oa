@@ -372,8 +372,17 @@ AT-01（直接）、AT-10（部分）、AT-03/AT-13（支撑）均不提前销�
 - 复用已核验的私有 OIDC 增量缓存，禁网构建 Maven 19/19，Java 453 通过（另 3 项真库配置跳过），Vue 类型检查与打包、前端 53/53 均通过；恢复及静态测试 88/88、交接 6/6。第一次误用旧 Maven 缓存，缺 `spring-security-oauth2-client:7.0.9` 导致构建停止；改用已核验缓存复跑通过，无新增下载，日志留在 Git 外。
 - 既有 [SQL 44/44](03a-db-verification-result.md)、[JDBC 3/3](03a-jdbc-verification-result.md) 与 [Keycloak 独立 HTTPS 切片](03a-pm01-https-idp-result.md) 本次不重跑。本次没有启动服务或浏览器；22 项产品 QA 仍未运行，`C-OCI-01` 保持阻断。
 
+## PM‑01：真实 Bearer API 回环联调
+
+- [OA、Keycloak、PostgreSQL 8/8 组有限通过](03a-pm01-native-api-result.md)：本人读取、合法选岗、独立读回、重放、越权拒绝、审计/收据落库及 IdP 注销后同一未过期令牌被拒。应用使用 TLS/SCRAM 非所有者角色，三组件已清理；联调未启用 Web 或业务路由，不构成部署。
+
+## PM‑04：同公司组织目录合成回归
+
+- [事务组合](../../apps/oa-server/oa-organization/src/test/java/internal/intelligentoa/organization/JdbcOrgReadTransactionTest.java#L63-L102)复核同公司续页逐次验权、异租户同标识/epoch 仍无法复用游标、有效会话撤权后旧游标拒绝；后两项均未准备或执行投影 SQL。[MVC 回归](../../apps/oa-server/oa-bootstrap/src/test/java/internal/intelligentoa/bootstrap/pm01/DirectoryOrgReadControllerTest.java#L123-L129)拒绝客户端自报公司/租户且不调用读端口。七个定向类共 58 项通过；未改生产代码、ACL、默认开关，不代表正式授权或真库验收。
+- 合并复跑：19/19 个 Maven 工程、Java 456 项（3 项独立真库本轮跳过）、Vue 类型和打包、前端 53/53。静态回归首次发现把已通过的 Bearer 切片误记入完整联调字段；台账已分栏保存，完整联调仍 `NOT-RUN`。
+
 ## 下一批
 
-1. **身份：** 在当前获准的回环环境，用一次性 Keycloak、PostgreSQL 和合成夹具接通 OA API。先核本人读取、合法选岗、独立读回，再核越权拒绝、撤销及审计落库。正常 Chrome 沙箱就绪后再验真实回调、Cookie、MFA、重置与退出。
+1. **身份：** 验证 SDK/Servlet 真实回调及服务端会话；正常 Chrome 沙箱就绪后再验真实浏览器 Cookie、MFA、重置与同源退出。无需为此重跑已通过的三方 Bearer API 或独立 SQL/JDBC 批次。
 2. **业务：** 先准备 PM‑04 `org.read` 的同公司正例、跨租户拒绝与撤权后旧游标失效；正式组织来源、独立权限批准人和最小数据库角色签核前保持关闭。PM‑07、PM‑55 同步准备接线，仍不得以合成批准、迁移所有者权限或审计记录替代正式权威来源。
 3. 按[两批验收清单](03a-final-acceptance.md)回填[原 22 项 QA](03a-qa-evidence.md)；缺证据仍为 `NOT-RUN`。浏览器与容器门禁分别核验，不阻塞第一步。

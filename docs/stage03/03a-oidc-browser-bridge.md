@@ -1,6 +1,6 @@
 # PM‑01 登录接线候选：同源、服务端持有令牌
 
-**已接入默认关闭的应用代码；未启动、未完成真实联调，不是运行许可。** [终验清单](03a-final-acceptance.md)仍控制真实环境、MFA/重置与撤销验收。现有 [PM‑01 API](../../contracts/openapi/stage03a-identity.json) 的签名、同令牌实时内省和 OA 选岗授权不变；`/api/v1/me` 与 `/api/v1/me/context` 不因浏览器已有 cookie 而直接信任来访者。
+**同源桥已接入默认关闭的应用代码，真实 SDK/Servlet 回调尚未运行。** [独立的三方 Bearer API 联调](03a-pm01-native-api-result.md)已通过，但未启用此桥，不能算浏览器 Cookie 或同源退出通过。[终验清单](03a-final-acceptance.md)仍控制真实环境、MFA/重置与撤销验收。现有 [PM‑01 API](../../contracts/openapi/stage03a-identity.json) 的签名、同令牌实时内省和 OA 选岗授权不变；`/api/v1/me` 与 `/api/v1/me/context` 不因浏览器已有 cookie 而直接信任来访者。
 
 ## 接线选择
 

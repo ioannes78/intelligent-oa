@@ -8,7 +8,7 @@
 | XAI-ENV-01 | PASS-LIMITED | 已有离线恢复、构建和隔离冒烟。换宿主须核可用签核制品、完整实测、依赖锁/SBOM 和安全评审。 |
 | XAI-REVIEW-01 | PARTIAL | 已批准 03‑A 首批 22 项 P0、固定起点和本地编码，其余批次不在本次授权。 |
 | C-OCI-01 | BLOCKED | 真实 OCI/Compose 宿主验收未运行，不能用隔离原生检查替代，不准据此发布生产。 |
-| 03A-ENV | PASS-LIMITED | [真库批次 44/44](../stage03/03a-db-verification-result.md) 已验证主库 V001–V016、目录库 V001–V005，未启动 OA 或 IdP，旧 ABI 失败保留。[JDBC 批次](../stage03/03a-jdbc-verification-result.md) 3/3，独立实测围栏和连接池并已清理；[身份批](../stage03/03a-final-acceptance.md#批次一真实身份) OIDC 私有制品已通过禁网编译，同源桥三个边界已作孤立合成验证；SDK、Servlet、Vue 已接入默认关闭入口；当前工作区隔离组件启动许可已确认；Chrome 五库私有补齐且链接通过，用户命名空间仍不可用；[独立 IdP 回环 HTTPS、授权码/S256 和内省](../stage03/03a-pm01-https-idp-result.md)已有限通过，仍缺 OA TLS/cookie、注销/撤销、合成 MFA/重置及正常浏览器沙箱证据。 |
+| 03A-ENV | PASS-LIMITED | [真库批次 44/44](../stage03/03a-db-verification-result.md) 已验证主库 V001–V016、目录库 V001–V005，未启动 OA 或 IdP，旧 ABI 失败保留。[JDBC 批次](../stage03/03a-jdbc-verification-result.md) 3/3，独立实测围栏和连接池并已清理；[身份批](../stage03/03a-final-acceptance.md#批次一真实身份) OIDC 私有制品已通过禁网编译，同源桥三个边界已作孤立合成验证；SDK、Servlet、Vue 已接入默认关闭入口；当前工作区隔离组件启动许可已确认；Chrome 五库私有补齐且链接通过，用户命名空间仍不可用；[独立 IdP 回环 HTTPS、授权码/S256 和内省](../stage03/03a-pm01-https-idp-result.md)已有限通过；[三方 Bearer API 回环联调](../stage03/03a-pm01-native-api-result.md) 8/8 组通过，含 OA HTTPS、TLS JDBC、选岗/审计持久化和真实 IdP 会话撤销。仍缺真实 SDK/Servlet 回调、Cookie、同源退出、MFA/重置及正常浏览器沙箱证据。 |
 | 03A-DESIGN | OPEN | [19 个入口](../stage03/03a-closeout-runbook.md) 与 [22 项原 QA](../stage03/03a-qa-evidence.md) 已追踪；0/22 产品通过。基线角色 ACL 通过不等于目标运行角色获批；禁止 owner 运行池。具体欠项见下。 |
 | XAI-TAG-01 | PENDING | V8 正式 Git Tag 未建；须另获授权，不用 Release 代替。 |
 | XAI-CROSS-01 | NOT-RUN | 当前对话已验证 GitHub MCP 可读 `stage03/03-a-local`，但尚未实测另一 AI 客户端从 GitHub 独立检出并完成交接检查。以实际分支 HEAD 和[交接入口](HANDOVER.md)为准；公开可读不等于可以写入或外发未批准资料。 |

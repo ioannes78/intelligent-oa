@@ -10,7 +10,7 @@
 | `identity-configuration` | 确认合成 realm 与服务器登记的 issuer→租户/稳定 subject，精确应用 origin、登录回调和退出返回；独立受限内省客户端及双 audience；合成账号、MFA（含 ACR/AMR）策略、仅合成重置渠道和实际退出/撤销语义。凭据由守护方送到进程或密钥管理，不经聊天、Git、日志。 |
 | `isolated-runtime` | 已收到在**当前工作区**启动 03‑A 隔离联调全部组件的许可，不逐组件重复请示。只用一次性合成库和 realm，服务仅监听本机回环，OA 与 IdP 使用受信的直连 HTTPS；按已满足的前置逐步启动，测试结束清理。许可不含公网开放、真实数据、部署或生产放行；不以关闭 TLS 校验或浏览器沙箱换取进度。 |
 
-**本机输入已核对：身份批仍不能直接启动。** Corretto 21.0.13.1、Maven 3.10.3、Keycloak 26.8.4、PostgreSQL 17.12（Debian 12 私有运行库）、Node 24.11.1/npm 11.6.2 均可识别。按本次下载批准，Maven Central 的 `spring-boot-starter-security-oauth2-client:4.0.10`（Spring Security 7.0.9）及所需增量，已在独立缓存补齐并禁网 `test-compile` 通过；浏览器制品与验证见[接收记录](03a-identity-artifact-intake.md)，不等于可运行浏览器。Vue、SDK 与 Servlet 已接入同源路线，默认关闭；候选 Keycloak client 仍禁用、占位回调不可直接导入。先准备独立合成客户端和直连 TLS；不手写替代客户端。后续采用[同源服务端持有令牌的接线候选](03a-oidc-browser-bridge.md)，浏览器不接收 OAuth 令牌，不绕过原 PM‑01 实时检查。
+**本机后端输入已核对，浏览器终验仍未就绪。** Corretto 21.0.13.1、Maven 3.10.3、Keycloak 26.8.4、PostgreSQL 17.12（Debian 12 私有运行库）、Node 24.11.1/npm 11.6.2 均可识别。按本次下载批准，Maven Central 的 `spring-boot-starter-security-oauth2-client:4.0.10`（Spring Security 7.0.9）及所需增量，已在独立缓存补齐并禁网 `test-compile` 通过；浏览器制品与验证见[接收记录](03a-identity-artifact-intake.md)，不等于可运行浏览器。Vue、SDK 与 Servlet 已接入同源路线，默认关闭；候选 Keycloak client 仍禁用、占位回调不可直接导入。先准备独立合成客户端和直连 TLS；不手写替代客户端。后续采用[同源服务端持有令牌的接线候选](03a-oidc-browser-bridge.md)，浏览器不接收 OAuth 令牌，不绕过原 PM‑01 实时检查。
 
 **`login`**：先回读实际 client 的 grant/PKCE、redirect、scope 和 mapper；验证两个合成人类授权码/S256、MFA、合成账号密码重置、真实注销，并验证旧 access token 不再能访问 `/me`。安全负向使用已登记的输入组合，验证不建立新会话、不泄漏，不把 H2 隔离登录或渲染测试作为产品通过。
 
@@ -19,8 +19,8 @@
 ### 当前工作区先做无浏览器联调
 
 1. [Keycloak 回环 HTTPS 切片已有限通过](03a-pm01-https-idp-result.md)：固定证书信任、精确回调和 S256，核对访问令牌与独立内省返回；已修正合成客户端缺少 `sub` 的问题。该切片未启动 Chrome，302 目标不等于 OA 收到了真实回调。
-2. 接入同一时段内的 Keycloak、一次性 PostgreSQL 与 OA。应用用实际签发公钥并内省同一令牌；以受控 HTTP 客户端核 `GET /api/v1/me`、选岗 `POST`、独立 GET 读回，以及拒绝和持久化审计。现有 SQL 44/44、JDBC 3/3 不重跑来替代这一步。
-3. 有经批准且支持正常 Chrome 沙箱的执行器后，再跑实际浏览器回调、Cookie、MFA、重置及退出。容器验收另按 [C‑OCI‑01 清单](../stage02c/host-acceptance.md)；不阻断前两步。
+2. [三方 Bearer API 实测 8/8 组通过](03a-pm01-native-api-result.md)：实际签发公钥与同令牌内省贯通 `GET /api/v1/me`、选岗 `POST` 和独立读回；拒绝、持久化审计与 IdP 注销后旧令牌立即拒绝均已核对。仍不代表 Web SDK 回调或完整 IAM 产品验收。
+3. 下一步在已获准的回环环境用受控 HTTP 客户端验证真实 SDK/Servlet 回调和服务端会话；不把客户端探针当作真实浏览器。经批准的正常 Chrome 沙箱就绪后，再验浏览器 Cookie、MFA、重置及同源退出。容器验收另按 [C‑OCI‑01 清单](../stage02c/host-acceptance.md)，不阻断后端验证。
 
 ## 批次二：业务权限与审计
 
@@ -37,7 +37,7 @@
 ## 一次确认的回填项
 
 1. **身份与运行**：当前工作区组件启动许可已确认，不必再次逐项批准。首批准备合成 Keycloak realm、直连 HTTPS 与精确回调，并安排时限和清理；浏览器宿主就绪仍要实证，不重下现有制品。先验登录→选岗→独立读→本地退出，再验 IdP 撤销、MFA/重置和第二套租户配置；未经验证的环节不算产品通过。不发送凭据。
-2. **业务**：先指定 PM‑04 组织读取的数据负责人和权限批准人（下节为提案）。已有默认关闭的 HTTP 注册；批准后才接持久端口并以合成数据验同公司允许、跨租户拒绝和撤权后旧游标失效。PM‑07/PM‑55 可同时准备，其正式治理、最小角色、独立审计锚和 Worker 仍分别满足前置才放行。
+2. **业务**：先指定 PM‑04 组织读取的数据负责人和权限批准人（下节为提案）。已有默认关闭的 HTTP 注册及[合成事务回归](../../apps/oa-server/oa-organization/src/test/java/internal/intelligentoa/organization/JdbcOrgReadTransactionTest.java#L63-L102)，验证同公司续页、异租户游标与撤权后旧游标拒绝；批准后才接持久端口，并在实际隔离服务验证同一批场景。PM‑07/PM‑55 可同时准备，其正式治理、最小角色、独立审计锚和 Worker 仍分别满足前置才放行。
 
 **最快可落地顺序**：身份输入齐备后先验 PM‑01；业务组优先准备 PM‑04 `org.read` 的受控投影，再在逐人及姓名权限齐备时验 PM‑05 `person.read`。其它业务入口按真实来源放行，仍属于同一业务验收批，不为每条路由另开请示。当前目录最小权限是待核准提案而非已实施的数据库角色。签核时明确是信任 OA 认证服务，还是还要求目录连接泄漏时不能冒用另一会话：后者须先有目录角色不能自行签发的执行上下文，不可用 GUC 或会话 UUID 替代。
 

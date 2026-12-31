@@ -2,7 +2,7 @@
 
 ## 从哪里接手
 
-- 从公开仓库 [03‑A 开发分支](https://github.com/ioannes78/intelligent-oa/tree/stage03/03-a-local) 接手。本次更新以前一远端快照 `bb32f5b441c2eaa5a4a1e00b6730aa8c9fe2b082` 为父版本，固定起点为 `32c6f0d1083e3e9842497e51a79862b3a50d95d4`；用实际 Git 分支 HEAD 核对最新快照。本次同步只覆盖该分支，不改 `main` `fb578316fe2be8b54bc372aec07e06beb9cbc729`、V8 `231b1ed524340dbe76ea2c6ba47f459bafca3ce3` 或历史交接分支，不自动合并。
+- 从公开仓库 [03‑A 开发分支](https://github.com/ioannes78/intelligent-oa/tree/stage03/03-a-local) 接手。本批增量以远端快照 `bb32f5b441c2eaa5a4a1e00b6730aa8c9fe2b082` 为同步基点，固定起点为 `32c6f0d1083e3e9842497e51a79862b3a50d95d4`；用实际 Git 分支 HEAD 核对最新快照。本次同步只覆盖该分支，不改 `main` `fb578316fe2be8b54bc372aec07e06beb9cbc729`、V8 `231b1ed524340dbe76ea2c6ba47f459bafca3ce3` 或历史交接分支，不自动合并。
 - 先读 [项目指令](../../AGENTS.md)、[安全规则](SECURITY_RULES.md)、[项目状态](PROJECT_STATUS.md)、[当前台账](state.json)、[未决项](OPEN_ISSUES.md) 和 [冻结索引](../baseline/INDEX.md)。按 [环境说明](ENVIRONMENT.md) 核对手头依赖；原始日志、私有缓存和离线制品不在 Git，换宿主不能假定已有。
 - 运行 `python3 -B scripts/handoff/handoff.py check`、`snapshot` 和 `python3 -B scripts/recovery/check_baselines.py`；这些只核结构、冻结编号和本地状态，不授权运行或代替产品验收。接手按 [工作流程](WORKFLOW.md) 执行，凭据不要写入共享文件或聊天。
 
@@ -10,11 +10,12 @@
 
 - **数据库独立批次 44/44。** [PostgreSQL 实测](../stage03/03a-db-verification-result.md) 包含主库 V001–V016、目录 V001–V005、17 个脚本共 21 次验证；仅私有 Unix socket、合成数据、独立角色，临时集群已清理，两次早期失败及修正留证。单连接 SQL 和目录当前角色验证通过，不代表连接池、双连接、字段隔离角色或应用联调；现有 `oa_runtime` 的基础字段读权与未来批准投影不同。
 - **本地候选已覆盖 19 个冻结 API 动作的契约。** 最新实际构建见 [本地实施](../stage03/03a-local-implementation.md) 与 [22 项 QA 证据矩阵](../stage03/03a-qa-evidence.md)。PM‑04 组织读、PM‑07 批准/拒绝、PM‑55 查询已有默认关闭 MVC 注册；没有可信生产端口，人员、组织写、PM‑06/08 与导出排队仍无生产映射。`policy.draft` 不默认子类型；账号/任职重放未获独立读权，保持关闭。组织写会话桥只在事务内核可信主体，不能替代正式审批、范围、分级或离任交接。
-- **本次禁网复核：** Maven 19/19、Java 453 项通过（3 项真库用例另有实测，本轮跳过）、前端 53/53、Vue 类型检查与打包通过；恢复及静态测试 88/88、交接 6/6。[验证记录](../stage03/03a-local-implementation.md#github-同步前复核)
-- **产品验收 0/22。** 独立 Keycloak HTTPS 切片与 JDBC 夹具不等于 OA、IdP、数据库三方联调。真实 Servlet 回调/Cookie、浏览器、MFA、重置和 IdP 撤销仍未验收，`C-OCI-01 BLOCKED` 不变。
+- **最新禁网复核：** Maven 19/19、Java 456 项通过（3 项真库用例另有实测，本轮跳过）、前端 53/53、Vue 类型检查与打包通过；恢复及静态测试 88/88、交接 6/6。[验证记录](../stage03/03a-local-implementation.md)
+- **PM‑04 合成回归：** 同公司可续页并重验授权，跨租户或撤权后拒绝旧游标，不准备或执行目录投影 SQL。正式权威来源、批准人和最小运行角色未签核，入口继续关闭。
+- **PM‑01 三方联调 8/8 组有限通过。** [Bearer API 实测](../stage03/03a-pm01-native-api-result.md)覆盖实际验签/内省、选岗/独立读回、真库收据和审计，以及 IdP 注销后未过期令牌被拒绝；临时三组件均已清理。完整产品验收 **0/22**，真实 SDK/Servlet 回调、Cookie、浏览器、MFA 和重置未运行，`C-OCI-01 BLOCKED` 不变。
 
 ## 下一批按依赖推进
 
 1. [双连接与池复用](../stage03/03a-jdbc-verification-result.md) 已真库通过 3/3，计划 13/13，临时实例已清理；不再重复申请该批。下一步是正式应用最小权限与身份环境，不以 Hikari 夹具代替应用联调。
 2. 签核 [组织权威事实和运行角色](../stage03/03a-organization-authority-sources.md)、[授权发布与独立审批](../stage03/03a-grant-review.md)、[独立审计和受控导出](../stage03/03a-audit-access.md) 后再注册适用入口。区分发布/批准/委托、结果可见性、受保护的理由和拒绝；缺事实不拼接、不以合成白名单或审计记录充当真实授权。Worker 交付、独立锚、拒绝持久化和已批准事件不得提前启用。
-3. [两批终验及集中签核](../stage03/03a-final-acceptance.md) 管理运行边界与证据。当前工作区已获 03‑A 隔离联调组件启动许可，仅限本机、合成数据，不等于系统安装、业务签核或部署。[同源登录桥](../stage03/03a-oidc-browser-bridge.md) 已接入默认关闭的 SDK 安全链、Servlet 单次轮换和 Vue；[合成 Keycloak 的回环 HTTPS、授权码/S256 和实时内省已有限通过](../stage03/03a-pm01-https-idp-result.md)，下一步接一次性 PostgreSQL 与 OA 验真实 API；[Chrome 私有库已补齐且链接通过](../stage03/03a-identity-artifact-intake.md)，宿主拒绝用户命名空间，正常沙箱仍未就绪。业务侧已有 [PM‑04 双席位合成草案](../stage03/03a-pm04-synthetic-role-slots.md)；企业仍须任命实际组织主数据负责人、独立权限批准人并提供权威输入；未签核保持关闭。凭实际结果更新 22 项原 QA，不用新编号，不用历史冒烟代替。
+3. [两批终验及集中签核](../stage03/03a-final-acceptance.md) 管理运行边界与证据。当前工作区已获 03‑A 隔离联调组件启动许可，仅限本机、合成数据，不等于系统安装、业务签核或部署。[同源登录桥](../stage03/03a-oidc-browser-bridge.md) 已接入默认关闭的 SDK 安全链、Servlet 单次轮换和 Vue；[合成 Keycloak 的回环 HTTPS、授权码/S256 和实时内省已有限通过](../stage03/03a-pm01-https-idp-result.md)，随后已贯通一次性 PostgreSQL 与 OA，下一步验证 SDK/Servlet 回调；[Chrome 私有库已补齐且链接通过](../stage03/03a-identity-artifact-intake.md)，宿主拒绝用户命名空间，正常沙箱仍未就绪。业务侧已有 [PM‑04 双席位合成草案](../stage03/03a-pm04-synthetic-role-slots.md)；企业仍须任命实际组织主数据负责人、独立权限批准人并提供权威输入；未签核保持关闭。凭实际结果更新 22 项原 QA，不用新编号，不用历史冒烟代替。

@@ -3,8 +3,9 @@
 仅开发与验收准备，非生产版本。本分支 `stage03/03-a-local` 只覆盖首批 22 项 P0；不从 `main` 或固定 V8 基线接续本批开发。
 
 - 接手先读[交接记录](docs/project/HANDOVER.md)、[当前状态](docs/project/PROJECT_STATUS.md)和[环境说明](docs/project/ENVIRONMENT.md)。
-- PM‑01 OIDC／同源会话与 PM‑04 组织读取、PM‑07 授权决定、PM‑55 审计查询已接入候选入口，默认关闭。数据库独立 SQL 44/44、JDBC 3/3 和 Keycloak 回环 HTTPS 切片分别留证；不等于整链路验收。
-- [产品 QA](docs/stage03/03a-qa-evidence.md) 仍为 **0/22**；下一步执行[两批验收](docs/stage03/03a-final-acceptance.md)，先联调 Keycloak、PostgreSQL 与 OA，不等浏览器或容器。`C-OCI-01` 仍阻断容器验收和生产发布。
+- [PM‑01 三方回环联调](docs/stage03/03a-pm01-native-api-result.md) 8/8 组有限通过：Keycloak、PostgreSQL 与 OA 验证了 Bearer 鉴权、选岗、审计落库及 IdP 注销后旧令牌被拒。独立 SQL 44/44、JDBC 3/3 不计入产品通过项。
+- PM‑01 同源会话、PM‑04 组织读取、PM‑07 授权决定和 PM‑55 审计查询仍默认关闭。[PM‑04 合成回归](docs/stage03/03a-local-implementation.md)覆盖同公司续页、跨租户和撤权游标拒绝，不替代正式角色签核。
+- [产品 QA](docs/stage03/03a-qa-evidence.md) 仍为 **0/22**。按[两批验收](docs/stage03/03a-final-acceptance.md)先用受控 HTTP 客户端验证真实 SDK/Servlet 回调和服务端会话；完整浏览器、MFA、重置及同源退出仍待验。`C-OCI-01` 仍阻断容器验收和生产发布。
 
 ## Stage 02-C 历史技术验证
 

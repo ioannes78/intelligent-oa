@@ -2,6 +2,8 @@
 
 ## 状态
 
+[本机三方联调](03a-pm01-native-api-result.md)已独立验证 Bearer API、TLS JDBC、实际选岗及审计、IdP 会话撤销；真实 SDK/Servlet 登录回调、浏览器 Cookie、MFA 和重置仍未运行。下文早期候选段落的未运行状态保留为当时记录。
+
 [PM-01 OpenAPI 草案](../../contracts/openapi/stage03a-identity.json) 的 `GET /api/v1/me`（`profile.read`）和 `POST /api/v1/me/context`（`context.switch`）已接入 [OA HTTP 适配](../../apps/oa-server/oa-bootstrap/src/main/java/internal/intelligentoa/bootstrap/pm01/Pm01Controller.java)，默认不开启。没有公司或租户请求字段；租户由单个可信 issuer 的服务器配置取得，组织与有效任职从 OA 读取。请求要求单一 Bearer 头，选岗正文限 4 KiB，拒绝重复键、尾随 JSON、未知字段和非法并发版本；`Idempotency-Key` 必须提供，`If-Match` 与正文版本二选一或一致。成功和错误响应不缓存，不返回令牌、主体内部键或依赖异常。
 
 ## 启用约束（当前未部署）
