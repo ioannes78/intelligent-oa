@@ -45,6 +45,53 @@ def cli(*args):
 
 
 class Pm04SignoffPreflightTest(unittest.TestCase):
+    def test_status_reports_all_missing_fields_and_conditional_confirmation(self):
+        index = example()
+        index["natural_person_aliases"]["organization_data_owner"] = None
+        index["record_refs"]["exact_request_and_decision_record_ref"] = None
+        index["company_master_has_separate_maintainer"] = True
+        status = PREFLIGHT.review_status(raw(index))
+        self.assertEqual("NEEDS_INPUT", status["status"])
+        self.assertEqual([
+            "natural_person_aliases.organization_data_owner",
+            "record_refs.exact_request_and_decision_record_ref",
+            "company_master_ownership_confirmation_ref",
+        ], status["missing"])
+        for field in ("references_resolved", "authorization_granted", "qa_updated"):
+            self.assertIs(status[field], False)
+
+    def test_status_still_rejects_invalid_or_conflicting_populated_fields(self):
+        index = PREFLIGHT.template()
+        index["record_refs"]["pilot_company_ref"] = "private-fixture-value"
+        with self.assertRaisesRegex(PREFLIGHT.Rejected, "opaque private record reference required"):
+            PREFLIGHT.review_status(raw(index))
+        index["record_refs"]["pilot_company_ref"] = None
+        people = index["natural_person_aliases"]
+        reviewer = example()["natural_person_aliases"]["technical_reviewer"]
+        people["configuration_executor"] = reviewer
+        people["technical_reviewer"] = reviewer
+        with self.assertRaisesRegex(PREFLIGHT.Rejected, "technical reviewer must differ"):
+            PREFLIGHT.review_status(raw(index))
+
+    def test_status_cli_distinguishes_partial_from_ready_without_echoing_references(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "index.json"
+            index = example()
+            reference = index["record_refs"]["pilot_company_ref"]
+            path.write_bytes(raw(index))
+            result = cli("--status", str(path))
+            self.assertEqual((0, ""), (result.returncode, result.stderr))
+            self.assertEqual("READY_FOR_HUMAN_REVIEW", json.loads(result.stdout)["status"])
+            self.assertNotIn(reference, result.stdout)
+
+            index["record_refs"]["pilot_tenant_ref"] = None
+            path.write_bytes(raw(index))
+            incomplete = cli("--status", str(path))
+            self.assertEqual((1, ""), (incomplete.returncode, incomplete.stderr))
+            self.assertEqual(["record_refs.pilot_tenant_ref"], json.loads(incomplete.stdout)["missing"])
+            self.assertNotIn(reference, incomplete.stdout)
+        self.assertEqual(2, cli("--status", "--template").returncode)
+
     def reject_updates(self, updates, reason):
         for path, value in updates:
             with self.subTest(path=path):

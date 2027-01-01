@@ -27,7 +27,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.BeansException;
 import org.springframework.context.annotation.ComponentScan;
@@ -206,6 +208,40 @@ class DirectoryOrgReadControllerTest {
         }
     }
 
+    @Test void aPreviouslyUsableCursorCannotReachTheDirectoryAfterLiveSessionRevocation() throws Exception {
+        var active = new AtomicBoolean(true);
+        var reads = new AtomicInteger();
+        try (var context = enabled()) {
+            singleton(context, "testAuthentication", authentication("synthetic-human", active::get));
+            singleton(context, "testRuntime", (DirectoryOrgReadRuntime) () -> (who, size, cursor) -> {
+                reads.incrementAndGet();
+                assertEquals(1, size);
+                if (cursor == null) {
+                    return new Page(List.of(new Entry(Kind.DEPARTMENT, DEPARTMENT, "Synthetic department")), CURSOR);
+                }
+                assertEquals(CURSOR, cursor);
+                return new Page(List.of(new Entry(Kind.COMPANY, new UUID(0, 2), "Synthetic company")), null);
+            });
+            context.refresh();
+            var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+            var first = mvc.perform(get(ORGS + "?pageSize=1").header("Authorization", AUTH)).andReturn().getResponse();
+            assertEquals(200, first.getStatus());
+            var cursor = JSON.readTree(first.getContentAsByteArray()).get("meta").get("cursor").stringValue();
+            assertEquals(CURSOR, cursor);
+
+            var continuation = ORGS + "?pageSize=1&cursor=" + cursor;
+            var allowed = mvc.perform(get(continuation).header("Authorization", AUTH)).andReturn().getResponse();
+            assertEquals(200, allowed.getStatus());
+            assertEquals(2, reads.get());
+
+            active.set(false);
+            var revoked = mvc.perform(get(continuation).header("Authorization", AUTH)).andReturn().getResponse();
+            assertEquals(401, revoked.getStatus());
+            assertRejection(revoked, "AUTH_REQUIRED");
+            assertEquals(2, reads.get());
+        }
+    }
+
     private static void assertRejection(MockHttpServletResponse response, String code) {
         assertEquals("no-store", response.getHeader("Cache-Control"));
         var body = JSON.readTree(response.getContentAsByteArray());
@@ -237,8 +273,12 @@ class DirectoryOrgReadControllerTest {
     }
 
     private static Pm01Authentication authentication(String liveSubject) {
+        return authentication(liveSubject, () -> true);
+    }
+
+    private static Pm01Authentication authentication(String liveSubject, BooleanSupplier active) {
         return new Pm01Authentication(token ->
-                new DefaultOAuth2AuthenticatedPrincipal("synthetic", Map.of("active", true, "iss", ISSUER,
+                new DefaultOAuth2AuthenticatedPrincipal("synthetic", Map.of("active", active.getAsBoolean(), "iss", ISSUER,
                     "sub", liveSubject, "sid", "synthetic-session", "azp", "oa-web",
                     "aud", List.of("oa-api"), "exp", EXPIRES), List.of()),
                 ISSUER, "oa-api", "oa-web",

@@ -34,6 +34,9 @@
    python3 -B scripts/dev/stage03a-acceptance-evidence.py --template business
    python3 -B scripts/dev/stage03a-pm04-signoff-preflight.py --template
    python3 -B scripts/dev/stage03a-pm04-signoff-preflight.py /private/sanitized-pm04-index.json
+   python3 -B scripts/dev/stage03a-pm04-signoff-preflight.py --status /private/sanitized-pm04-index.json
    ```
+
+   `--status` 一次列出尚未回填的字段名。接受结构正确、未填写处仍为 `null` 的索引，继续检查已填写的格式、职责冲突和试点范围。有效但未齐的索引输出 `NEEDS_INPUT` 并返回退出码 1。格式错误仍拒绝处理。全部齐备时输出 `READY_FOR_HUMAN_REVIEW`，由相关人员在私有渠道实际核验。
 
 4. 审核证据按[冻结 QA 记录格式](../baseline/OA-DD-BL-V1.0/DEL-14.md#L15-L21)保留：运行 ID、原 QA 与子例、源码/配置摘要、获准环境、合成主体与输入、预期/实际、退出状态、证据引用、异常/复验及复核者。按[机器可读批次](../../qa/fixtures/stage03a-acceptance-batches.json#L13-L19)归入 `business` / `directory-organization`。私有报告使用[现有合并器格式](../../scripts/dev/stage03a-acceptance-evidence.py#L39-L105)：实测 `PASS`/`FAIL` 附 `evidence.ref`、`evidence.sha256`，报告给出 `source_sha256`、`runtime_ref`；未运行 `evidence: null`。两批使用同一源码摘要；部分切片证据不标整个 QA 通过。将本切片证据关联到[现有 QA 矩阵](03a-qa-evidence.md)，不新增编号或用单公司切片关闭 `QA-ORG-01/06/07/08`、`QA-IAM-05/06`。合并结果仅供复核，不替代签字；缺证据保持 `NOT-RUN`。
