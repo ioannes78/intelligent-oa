@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "classification": "SYNTHETIC_TECHNICAL_EVIDENCE",
+  "formal_acceptance": {
+    "passed": 0,
+    "total": 22
+  },
+  "C-OCI-01": "BLOCKED",
+  "results": [
+    {
+      "id": "pm01-browser-login-appointment",
+      "status": "PASS-LIMITED",
+      "private_source_sha256": "e0fdf4696b950847aa13a0e2335b90f58283743c57dc6ad397c129556acbd05c"
+    },
+    {
+      "id": "pm01-provider-logout-and-late-confirmation",
+      "status": "PASS-LIMITED",
+      "private_source_sha256": "88a9bf5865168a3214186364c8118e772f1b9aa18dc4b7dfd2b58ea3b03f49b1"
+    },
+    {
+      "id": "pm01-late-oa-callback",
+      "status": "PASS-LIMITED",
+      "private_source_sha256": "304d109a38e8e66dd2e2cdbd2296d669ca3b5d864ef805216fa06ede80f991fe"
+    },
+    {
+      "id": "pm01-absolute-expiry",
+      "status": "PASS-LIMITED",
+      "private_source_sha256": "404217f94f9c9a696381b8e010f0695fab7428671a463d6454dab287f8facfe2"
+    },
+    {
+      "id": "pm04-independent-reader",
+      "status": "PASS-LIMITED",
+      "private_source_sha256": "6cd11f37e6dcb3d524bdccb11d0c8a2f41cdd2424c862e0e010e05bafc182d91"
+    },
+    {
+      "id": "pm04-real-https-jdbc",
+      "status": "PASS-LIMITED",
+      "private_source_sha256": "2e7747715167d75e980f6bed8da77a42749b8da9b99b8dcf0b244b7adc109d3f"
+    },
+    {
+      "id": "pm04-real-keycloak",
+      "status": "PASS-LIMITED",
+      "private_source_sha256": "15e1b94b70baac3aa99136fc57fc350e78f4985f52eb5b0abc0ceb26e6884e8a"
+    },
+    {
+      "id": "pm04-two-tenant-and-pool",
+      "status": "PASS-LIMITED",
+      "private_source_sha256": "272e815c11f9f985f4867aedd0b1bab039bd0d1e0da5a67822c2367b89f75fbe"
+    },
+    {
+      "id": "pm04-browser-transport",
+      "status": "PASS-LIMITED",
+      "private_source_sha256": "d945130cca011ba99803423290fed1fafb9b07f446141c6f7044c652bda9ce2d",
+      "assertions": {
+        "browserSandboxAndTLSVerification": "PASS",
+        "login": "PASS: S256, exact callback, 303, authenticated metadata",
+        "rotation": "PASS: pre-auth cookie replaced; Secure/HttpOnly/host-only/Lax",
+        "appointment": "PASS: POST 200 and independent GET 200 with expected synthetic appointment",
+        "directoryPages": "PASS: selected appointment reaches real directory first and continuation pages",
+        "directoryRetired": "PASS: old Cookie and page cursor rejected after logout with no data or cursor",
+        "localLogout": "PASS: 204; ordinary request and original authenticated browser cookie both rejected with 401",
+        "invalidation": "PASS: logged-out session could not be reused; idle expiry not exercised"
+      }
+    },
+    {
+      "id": "pm04-browser-ui",
+      "status": "PASS-LIMITED",
+      "private_source_sha256": "b1bfc2da3de76813bf2e7167b21de7c51896320ec262b4011aca540ec28bdf5e",
+      "assertions": {
+        "browserSandboxAndTLSVerification": "PASS",
+        "login": "PASS: S256, exact callback, 303, authenticated metadata",
+        "rotation": "PASS: pre-auth cookie replaced; Secure/HttpOnly/host-only/Lax",
+        "appointment": "PASS: POST 200 and independent GET 200 with expected synthetic appointment",
+        "desktopDirectory": "PASS: desktop UI fetched and displayed authorized first page",
+        "narrowPagination": "PASS: new rows rendered at 390px without horizontal overflow",
+        "directoryExpiredFeedback": "PASS: 401 cleared directory rows and presented sign-in"
+      }
+    },
+    {
+      "id": "pm01-profile-mfa",
+      "status": "PASS-LIMITED",
+      "private_source_sha256": "5432b9f5d0986c738d4ea053b6056f409bb80ecfbadfe1faa35fa136c559ad1c",
+      "assertions": {
+        "sandboxTLS": "PASS",
+        "weakSessionDenied": "PASS: valid OA session, profile 403 with no profile data",
+        "invalidOtpDenied": "PASS: invalid OTP stays at provider challenge",
+        "strongSessionAllowed": "PASS: signed password and OTP claims accepted by actual profile gate"
+      }
+    },
+    {
+      "id": "pm01-existing-sso-stepup",
+      "status": "PASS-LIMITED",
+      "private_source_sha256": "b2840cd8f2c20d6cf541b72b972749d649a691822a82576d4e6db7ecd908902c"
+    },
+    {
+      "id": "pm55-v011-v012",
+      "status": "PASS-LIMITED",
+      "private_source_sha256": "fd1bf62af711fa0b52ce5cd0cbe2479e4018f24835417fe1f3a2b6862cc5becd"
+    }
+  ]
+}

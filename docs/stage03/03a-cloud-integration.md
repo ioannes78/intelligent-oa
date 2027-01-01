@@ -1,5 +1,7 @@
 # 03-A Cloud 技术证据与集成交接
 
+GitHub 上的脱敏断言、源摘要及合成复跑源码见 [Cloud 证据归档](../../evidence/stage03a-cloud/README.md)。
+
 ## 并行增量
 
 **PM-01 真实 Chrome MFA。** 合成回环联测 4 组通过。真实 Keycloak 签发的密码单因素会话已进入 OA，资料读取仍返回 403。错误 OTP 被 Keycloak 拒绝。另一次新登录通过密码和 OTP 后，OA 资料返回 200。Chrome 沙箱、证书校验和 OA 实际验签及实时内省全程开启。已核实临时实例清理。证据位于 Cloud 工作区 `stage03a-admission/PM-01-live-mfa`。OA 发起的 SSO 会话升阶、自助恢复和正式身份批仍待运行。
