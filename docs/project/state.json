@@ -231,7 +231,9 @@
     "pm07_pm55_cloud_signoff_preflight": "STRUCTURAL REVIEW ONLY; SIX NEEDS_INPUT; V011 LIVE HISTORY AND APPROVAL NOT VERIFIED",
     "cloud_integrated_offline_build": "PASS; MAVEN 19/19; JAVA 477 PASS AND 3 SKIPPED; VUE BUILD AND WEB 53/53; PYTHON 137/137 AND HANDOFF 6/6",
     "pm04_cloud_signoff_status": "HISTORICAL ADMINISTRATIVE DRAFT; NOT A DEVELOPMENT PREREQUISITE",
-    "pm04_cloud_loopback_https_jdbc": "PASS-LIMITED; 14 CHECKS; REAL LOOPBACK HTTPS AND POSTGRESQL JDBC WITH SYNTHETIC INTROSPECTION; FULL IDP, BROWSER AND PRODUCT ACCEPTANCE NOT-RUN"
+    "pm04_cloud_loopback_https_jdbc": "PASS-LIMITED; 14 CHECKS; REAL LOOPBACK HTTPS AND POSTGRESQL JDBC WITH SYNTHETIC INTROSPECTION",
+    "pm04_cloud_live_keycloak_https_jdbc": "PASS-LIMITED; 15 CHECKS; REAL KEYCLOAK CODE S256, SIGNATURE AND INTROSPECTION, REAL DIRECTORY HTTPS AND POSTGRESQL, OLD CURSOR AND TOKEN DENIED AFTER LOGOUT; BROWSER AND PRODUCT ACCEPTANCE NOT-RUN",
+    "pm04_cloud_real_two_tenant_tokens_and_pool": "PASS-LIMITED; 17 CHECKS; TWO REAL KEYCLOAK USERS, CROSS-TENANT DENIAL AT JDBC, SAME HIKARI PHYSICAL CONNECTION WITH TENANT CONTEXT CLEARED; SYNTHETIC APPOINTMENTS AND AUTHORITY"
   },
   "historical_evidence": {
     "AG": "26/26 PASS-LIMITED",
@@ -240,7 +242,7 @@
     "compose": "PASS-STATIC-ONLY",
     "full_compose": "NOT-RUN"
   },
-  "next": "复用已通过的浏览器、SQL 和 JDBC 切片。PM-01 验证 MFA、SSO 升阶与隔离自助恢复。PM-04 从已通过的回环 HTTPS/JDBC 合成切片推进至真实 Keycloak、Chrome 和应用最小角色联调。PM-07 与 PM-55 用合成角色验证应用内审批、导出权限及 V011 执行正例。在同一候选版本完成身份、业务两批 22 项正式验收。C-OCI-01 继续阻断容器验收和生产发布。",
+  "next": "复用已通过的浏览器、SQL 和 JDBC 切片。PM-01 验证 MFA、SSO 升阶与隔离自助恢复。PM-04 在真实 Keycloak、目录 JDBC、两租户和连接池验证的基础上接实际选岗与同源 Chrome。PM-07 与 PM-55 用合成角色验证应用内审批、导出权限及 V011 执行正例。在同一候选版本完成身份、业务两批 22 项正式验收。C-OCI-01 继续阻断容器验收和生产发布。",
   "authorization": "个人独立开发。本地开发和隔离联测按项目所有者直接指令推进，企业签核或私有工单从开发前置中移除。继续使用合成数据和回环环境，保留既有宿主安全、远端写入和发布限制。",
   "knowledge_recovery": {
     "frozen_documents": 20,
