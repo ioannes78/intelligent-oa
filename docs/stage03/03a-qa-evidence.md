@@ -1,5 +1,7 @@
 # 03-A 原 QA 编号与验证证据
 
+- **PM-01 真实 Chrome MFA 切片**：实际资料路由对已登录的单因素会话返回 403，错误 OTP 被拒，密码与 OTP 双因素的新会话读取成功。补充 QA-IAM-01 与 QA-SEC-03 的部分证据。[Cloud 集成记录](03a-cloud-integration.md)
+
 - **目录 UI 与审计投影切片**：Chrome 桌面首页、390px 续页和 401 失效反馈有限通过；真实 PostgreSQL 从合成 V011 事件验证 V012 投影、分页和租户边界。补充 QA-ORG-02/06/14、QA-IAM-01/05/06、QA-SEC-04/05 的部分证据。[Cloud 并行增量](03a-cloud-integration.md#并行增量)
 
 - **PM-04 Chrome 切片**：真实 Keycloak 登录、Vue 选岗、同源目录首页／续页及退出后原会话和游标拒绝，通过 8 组断言。为 QA-ORG-02/06、QA-IAM-01/05/06、QA-SEC-03 提供限定证据。[Cloud 集成记录](03a-cloud-integration.md)
