@@ -362,7 +362,10 @@ final class Pm01SignedSessionTest {
             assertTrue(Set.of(weakToken, f.token).contains(token));
             return principal(live());
         }, f.clock);
-        var boundary = f.profileMfaBoundary(authentication);
+        var web = new Pm01BrowserRuntime.WebSettings(URI.create(Pm01BrowserRuntimeTest.LOOPBACK_ORIGIN),
+                Pm01BrowserRuntimeTest.LOOPBACK_ISSUER, HUMAN, Duration.ofSeconds(90));
+        var boundary = Pm01BrowserRuntime.browserBoundary(authentication, f.operations,
+                Pm01BrowserRuntimeTest.profileMfaEnv(), web, f.clock);
         var store = new Pm01ServletWebSessions(boundary, f.clock);
         var bridge = new Pm01WebSessionHttp(boundary, store, ORIGIN);
 

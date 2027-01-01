@@ -37,7 +37,7 @@ final class Pm01WebSessionBoundary {
         this(authentication, operations, clock, Optional.empty());
     }
 
-    /** Local candidate with an explicit server-supplied policy. The Spring runtime does not opt in. */
+    /** Local candidate with an explicit server-supplied policy. The Spring runtime defaults to off. */
     static Pm01WebSessionBoundary requiringProfileMfa(Pm01Authentication authentication,
                                                      Pm01Controller.Operations operations, Clock clock,
                                                      Pm01MfaEvidencePolicy profileMfa) {

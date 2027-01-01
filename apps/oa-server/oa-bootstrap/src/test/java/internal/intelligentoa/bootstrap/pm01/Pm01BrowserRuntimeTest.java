@@ -24,6 +24,9 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 final class Pm01BrowserRuntimeTest {
     private static final String ORIGIN = "https://oa.example.invalid:8443";
     private static final String ISSUER = "https://identity.example.invalid/realms/synthetic";
+    static final String LOOPBACK_ORIGIN = "https://127.0.0.1:8443";
+    static final String LOOPBACK_ISSUER = "https://127.0.0.1:9443/realms/synthetic";
+    private static final String PROFILE_MFA = "oa.pm01.web.profile-mfa.";
 
     @Test void defaultOffAndExplicitEnableWithoutSettingsOrSdkFailsClosed() {
         try (var context = new AnnotationConfigApplicationContext(Pm01BrowserRuntime.class, Pm01BrowserController.class)) {
@@ -88,6 +91,60 @@ final class Pm01BrowserRuntimeTest {
             assertEquals(400, mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                     .get(Pm01ProviderLogoutController.RETURN)).andReturn().getResponse().getStatus());
         }
+    }
+
+    @Test void browserProfileMfaOptInAssemblesOnlyWithCompleteLoopbackSettings() throws Exception {
+        var valid = profileMfaEnv().withProperty("oa.pm01.web.enabled", "true");
+        var pm01 = signed(LOOPBACK_ISSUER);
+        try (var context = browserContext(valid, pm01)) {
+            context.refresh();
+            assertNotNull(context.getBean(Pm01BrowserController.class));
+        }
+        for (var change : Map.of(
+                PROFILE_MFA + "enabled", "tru",
+                PROFILE_MFA + "method-families", "pwd=knowledge,pwd=possession",
+                PROFILE_MFA + "trusted-acrs", "",
+                PROFILE_MFA + "required-families", "knowledge,knowledge",
+                PROFILE_MFA + "max-authentication-age-seconds", "0",
+                PROFILE_MFA + "max-introspection-age-seconds", "-1",
+                "server.address", "0.0.0.0", "oa.pm01.web.origin", ORIGIN).entrySet()) {
+            try (var context = browserContext(profileMfaEnv().withProperty("oa.pm01.web.enabled", "true")
+                    .withProperty(change.getKey(), change.getValue()), pm01)) {
+                var failure = assertThrows(BeansException.class, context::refresh);
+                assertEquals("Invalid PM-01 browser profile MFA setup", failure.getMostSpecificCause().getMessage());
+            }
+        }
+        try (var context = browserContext(profileMfaEnv().withProperty("oa.pm01.web.enabled", "true"), signed())) {
+            var failure = assertThrows(BeansException.class, context::refresh);
+            assertEquals("Invalid PM-01 browser profile MFA setup", failure.getMostSpecificCause().getMessage());
+        }
+        var incomplete = env().withProperty("oa.pm01.web.enabled", "true").withProperty("server.address", "127.0.0.1")
+                .withProperty("oa.pm01.web.origin", LOOPBACK_ORIGIN).withProperty(PROFILE_MFA + "enabled", "true");
+        try (var context = browserContext(incomplete, pm01)) {
+            var failure = assertThrows(BeansException.class, context::refresh);
+            assertEquals("Invalid PM-01 browser profile MFA setup", failure.getMostSpecificCause().getMessage());
+        }
+    }
+
+    private static AnnotationConfigApplicationContext browserContext(MockEnvironment setup, Pm01Configuration.Settings pm01) {
+        var context = new AnnotationConfigApplicationContext();
+        context.getEnvironment().getPropertySources().addFirst(setup.getPropertySources().get("mockProperties"));
+        context.getBeanFactory().registerSingleton("pm01Settings", pm01);
+        context.getBeanFactory().registerSingleton("pm01Authentication", new Pm01Authentication(t -> fail("no outbound request"),
+                pm01.issuer().toString(), "synthetic-audience", "synthetic-human"));
+        context.getBeanFactory().registerSingleton("pm01Operations", new EmptyOperations());
+        context.register(Pm01BrowserRuntime.class, Pm01BrowserController.class);
+        return context;
+    }
+
+    static MockEnvironment profileMfaEnv() {
+        return env().withProperty("server.address", "127.0.0.1").withProperty("oa.pm01.web.origin", LOOPBACK_ORIGIN)
+                .withProperty(PROFILE_MFA + "enabled", "true")
+                .withProperty(PROFILE_MFA + "trusted-acrs", "synthetic-strong")
+                .withProperty(PROFILE_MFA + "method-families", "pwd=knowledge,otp=possession")
+                .withProperty(PROFILE_MFA + "required-families", "knowledge,possession")
+                .withProperty(PROFILE_MFA + "max-authentication-age-seconds", "300")
+                .withProperty(PROFILE_MFA + "max-introspection-age-seconds", "10");
     }
 
     private static AnnotationConfigApplicationContext providerContext(MockEnvironment setup) throws Exception {
@@ -165,10 +222,14 @@ final class Pm01BrowserRuntimeTest {
     }
 
     private static Pm01Configuration.Settings signed() throws Exception {
+        return signed(ISSUER);
+    }
+
+    private static Pm01Configuration.Settings signed(String issuer) throws Exception {
         var generator = KeyPairGenerator.getInstance("RSA");
         generator.initialize(2048);
         var ver = new Pm01SignedAccessToken((RSAPublicKey) generator.generateKeyPair().getPublic(), "synthetic");
-        return new Pm01Configuration.Settings(URI.create(ISSUER), "synthetic-audience", "synthetic-human", "synthetic-introspection",
+        return new Pm01Configuration.Settings(URI.create(issuer), "synthetic-audience", "synthetic-human", "synthetic-introspection",
                 "unused", UUID.fromString("aaaaaaaa-0000-4000-8000-000000000001"), "db.example.invalid", 5432, "synthetic", "unused", false, Optional.of(ver));
     }
 
