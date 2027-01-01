@@ -42,6 +42,10 @@ final class DirectoryOrgReadController {
         return http.organizations(request);
     }
 
+    ResponseEntity<?> browserOrganizations(HttpServletRequest request, Pm01WebSessionHttp browser) {
+        return http.browserOrganizations(request, browser);
+    }
+
     private static DirectoryOrgReadRuntime.Organizations attest(DirectoryOrgReadRuntime runtime) {
         try {
             var organizations = runtime.attest();

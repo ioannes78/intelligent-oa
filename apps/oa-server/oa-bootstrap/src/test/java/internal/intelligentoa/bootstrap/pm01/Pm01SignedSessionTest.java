@@ -17,7 +17,11 @@ import internal.intelligentoa.identity.IdentityContextService.AuthenticatedSessi
 import internal.intelligentoa.identity.IdentityContextService.ContextView;
 import internal.intelligentoa.identity.IdentityContextService.ProfileView;
 import internal.intelligentoa.identity.IdentityDirectory.Appointment;
+import internal.intelligentoa.organization.DirectoryReadPort.Entry;
+import internal.intelligentoa.organization.DirectoryReadPort.Kind;
+import internal.intelligentoa.organization.DirectoryReadPort.Page;
 import jakarta.servlet.http.HttpServletRequest;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -628,7 +632,59 @@ final class Pm01SignedSessionTest {
             assertTrue(context.getBeansOfType(Pm01WebSessionHttp.class).isEmpty());
             assertTrue(context.getBeansOfType(Pm01WebSessionBoundary.class).isEmpty());
             assertTrue(context.getBeansOfType(Pm01ServletWebSessions.class).isEmpty());
+            assertTrue(context.getBeansOfType(DirectoryBrowserReadController.class).isEmpty());
         }
+    }
+
+    @Test void directoryBrowserReadsOnlyFromCurrentSameOriginServletSession() throws Exception {
+        var f = new BrowserFixture();
+        var store = new Pm01ServletWebSessions(f.boundary, f.clock);
+        var bridge = new Pm01WebSessionHttp(f.boundary, store, ORIGIN);
+        var session = new MockHttpSession();
+        complete(store, servletRequest("GET", Pm01BrowserRuntime.CALLBACK, session), f.token);
+        var metadata = store.metadata(servletRequest("GET", Pm01WebSessionHttp.METADATA_PATH, session));
+        var reads = new AtomicInteger();
+        var cursor = "b".repeat(32);
+        var directory = new DirectoryOrgReadController(f.authentication, () -> (actor, size, suppliedCursor) -> {
+            reads.incrementAndGet();
+            assertEquals("synthetic-person", actor.human().subject());
+            assertEquals(1, size);
+            if (suppliedCursor != null) {
+                assertEquals(cursor, suppliedCursor);
+                session.invalidate();
+            }
+            return new Page(List.of(new Entry(Kind.COMPANY, APPOINTMENT, "Synthetic company")), cursor);
+        });
+        var controller = new DirectoryBrowserReadController(directory, bridge,
+                new Pm01BrowserRuntime.WebSettings(URI.create(ORIGIN), ISSUER, HUMAN, Duration.ofSeconds(90)));
+        var request = servletRequest("GET", DirectoryBrowserReadController.PATH, session);
+        request.setScheme("https");
+        request.setServerName("oa.example.invalid");
+        request.setServerPort(443);
+        request.setQueryString("pageSize=1");
+
+        assertStatus(401, controller.organizations(request), f.token);
+        request.addHeader(Pm01WebSessionBoundary.MARKER_HEADER, metadata.sessionMarker());
+        request.addHeader("Origin", "https://elsewhere.example.invalid");
+        assertStatus(403, controller.organizations(request), f.token);
+        request.removeHeader("Origin");
+        request.addHeader("Authorization", "Bearer " + f.token);
+        assertStatus(401, controller.organizations(request), f.token);
+        request.removeHeader("Authorization");
+        assertEquals(0, reads.get());
+
+        var first = controller.organizations(request);
+        assertStatus(200, first, f.token);
+        assertEquals("same-origin", first.getHeaders().getFirst("Cross-Origin-Resource-Policy"));
+        var body = JSON.valueToTree(first.getBody());
+        assertEquals(cursor, body.path("meta").path("cursor").stringValue());
+        request.setQueryString("pageSize=1&cursor=" + cursor);
+        var invalidated = controller.organizations(request);
+        assertStatus(401, invalidated, f.token);
+        assertNull(invalidated.getHeaders().getFirst("WWW-Authenticate"));
+        assertFalse(JSON.valueToTree(invalidated.getBody()).has("data"));
+        assertStatus(401, controller.organizations(request), f.token);
+        assertEquals(2, reads.get());
     }
 
     private static MockHttpServletRequest servletRequest(String method, String path, MockHttpSession session) {

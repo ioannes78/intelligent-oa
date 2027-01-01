@@ -9,6 +9,8 @@ import internal.intelligentoa.common.ApiProtocol.Failure;
 import internal.intelligentoa.common.ApiProtocol.RequestIds;
 import internal.intelligentoa.identity.IdentityContextService.ContextView;
 import internal.intelligentoa.identity.IdentityContextService.ProfileView;
+import internal.intelligentoa.organization.DirectoryReadPort.Page;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
@@ -81,6 +83,15 @@ final class Pm01WebSessionBoundary {
         if (profileMfa.isPresent() && !profileMfa.get().satisfies(verified.mfa().orElse(null))) {
             throw new Failure(ACCESS_DENIED);
         }
+    }
+
+    Page readDirectory(
+            ServerSession current, String presentedMarker, BooleanSupplier stillCurrent,
+            DirectoryOrgReadRuntime.Organizations directory, int pageSize, String cursor) throws SQLException {
+        var actor = authenticate(current, presentedMarker, stillCurrent);
+        var page = directory.readOrganizations(actor.session(), pageSize, cursor);
+        recheck(current, stillCurrent);
+        return page;
     }
 
     /** The HTTP integration must supply a verified CSRF decision and the current-session readback for this request. */

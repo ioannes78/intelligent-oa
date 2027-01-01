@@ -42,7 +42,7 @@ final class Pm01BrowserController {
         return settings.matches(request) ? bridge.logout(request) : denied(request);
     }
 
-    private static ResponseEntity<?> denied(HttpServletRequest request) {
+    static ResponseEntity<?> denied(HttpServletRequest request) {
         var ids = Pm01Controller.ids(request);
         return ResponseEntity.status(403).header(HttpHeaders.CACHE_CONTROL, "no-store")
                 .body(ids.reject(ErrorCode.ACCESS_DENIED));

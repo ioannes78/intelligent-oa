@@ -1,5 +1,7 @@
 # 03-A 原 QA 编号与验证证据
 
+- **PM-04 Chrome 切片**：真实 Keycloak 登录、Vue 选岗、同源目录首页／续页及退出后原会话和游标拒绝，通过 8 组断言。为 QA-ORG-02/06、QA-IAM-01/05/06、QA-SEC-03 提供限定证据。[Cloud 集成记录](03a-cloud-integration.md)
+
 - **PM-04 真实认证、目录与连接池切片**：两个合成用户使用真实 Keycloak 和受信 HTTPS。异租户令牌经过应用鉴权到达固定查询后被拒绝，同一物理连接复用无租户残留，真实注销后旧令牌和游标在 JDBC 前被拒绝。补充 QA-ORG-01/02/06、QA-IAM-01/05/06 和 QA-SEC-03 的部分证据。[Cloud 集成记录](03a-cloud-integration.md)
 
 **产品 QA：0/22 已验收，22/22 `NOT-RUN`。** 仅覆盖获批的 03-A P0；编号和归属以 [BL-05 ORG/IAM](../baseline/OA-DESIGN-BL-V1.0/BL-05.md#L311-L341)、[BL-05 SEC](../baseline/OA-DESIGN-BL-V1.0/BL-05.md#L484-L495)、[DEL-14 ORG/IAM](../baseline/OA-DD-BL-V1.0/DEL-14.md#L23-L53) 与 [DEL-14 SEC](../baseline/OA-DD-BL-V1.0/DEL-14.md#L196-L207) 为准。此表记录每项已有的**切片证据**，不重定义 QA、AT 或各入口的批准范围。
