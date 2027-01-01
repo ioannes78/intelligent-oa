@@ -21,6 +21,9 @@ final class DirectoryOrgReadController {
     private final DirectoryReadHttp http;
 
     DirectoryOrgReadController(Pm01Authentication authentication, DirectoryOrgReadRuntime runtime) {
+        if (!authentication.usesSignedAccessTokens()) {
+            throw new IllegalStateException("PM-04 requires signed access token verification");
+        }
         DirectoryOrgReadRuntime.Organizations organizations = attest(runtime);
         this.http = new DirectoryReadHttp(authentication, new DirectoryReadPort() {
             @Override public Page readOrganizations(AuthenticatedSession human, int pageSize, String cursor)

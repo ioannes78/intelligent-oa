@@ -1,5 +1,7 @@
 # 项目状态
 
+Cloud 后续技术证据及本地集成见 [03-A Cloud 记录](../stage03/03a-cloud-integration.md)。项目自管 Chrome 与独立目录 JDBC 已有限通过。正式验收仍为 0/22。
+
 - Stage 00/01、02-A 已关闭；02-B 方案设计关闭；02-C 有条件关闭。03‑A 已批准在固定起点 `32c6f0d1083e3e9842497e51a79862b3a50d95d4` 上实现首批 22 项 P0，不等于整个 Stage 03 放行。开发和交接都沿用独立分支 `stage03/03-a-local`；本批增量以远端快照 `bb32f5b441c2eaa5a4a1e00b6730aa8c9fe2b082` 为同步基点，最新提交以 GitHub 分支实际 HEAD 为准。
 - **终验收敛为两批。** [集中确认清单](../stage03/03a-final-acceptance.md) 覆盖 22 个原编号；身份批已补齐 OIDC 及浏览器制品；SDK 安全链、Servlet 会话和 Vue 已接入默认关闭的应用入口，隔离合成回归通过；[真实 Keycloak 回环 HTTPS、授权码/S256 和内省切片](../stage03/03a-pm01-https-idp-result.md)已有限通过；[OA、Keycloak、PostgreSQL 三方 Bearer API](../stage03/03a-pm01-native-api-result.md) 8/8 组有限通过，含选岗持久化、拒绝审计和未过期令牌撤销。[SDK/Servlet 已实际接收回调](../stage03/03a-pm01-native-servlet-result.md)，受控 HTTP 实测 7/7 组通过，含 Cookie 响应属性、会话轮换、CSRF 与本地退出；并未运行浏览器。业务批 PM‑04 组织读、PM‑07 批准/拒绝及 PM‑55 查询已有默认关闭注册，缺真实授权来源和最小运行角色。已通过的数据库夹具不重跑。
 - **产品验收 0/22，22 项仍未运行。** [QA 证据矩阵](../stage03/03a-qa-evidence.md) 保留原编号及单项缺口；[本地实施](../stage03/03a-local-implementation.md) 记录构建和合成回归，不以候选入口、旧 PoC 或 SQL 断言替代产品通过。

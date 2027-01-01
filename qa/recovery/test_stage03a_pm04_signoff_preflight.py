@@ -167,7 +167,9 @@ class Pm04SignoffPreflightTest(unittest.TestCase):
             (b'{"schema_version":NaN}', "invalid JSON constant"),
             (b'\xff', "invalid UTF-8 JSON"),
             (b"{" , "invalid UTF-8 JSON"),
-            (b"[" * 4000 + b"]" * 4000, "invalid UTF-8 JSON"),
+            # JSON decoder recursion limits differ between Python versions.
+            # If decoding succeeds, schema validation must still reject the array.
+            (b"[" * 4000 + b"]" * 4000, r"^(invalid UTF-8 JSON|unexpected or missing index fields)$"),
             (b" " * (PREFLIGHT.MAX_BYTES + 1), "exceeds 8 KiB"),
             (b"[]", "index fields"),
         ):

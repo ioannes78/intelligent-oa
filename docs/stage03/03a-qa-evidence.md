@@ -2,6 +2,7 @@
 
 **产品 QA：0/22 已验收，22/22 `NOT-RUN`。** 仅覆盖获批的 03-A P0；编号和归属以 [BL-05 ORG/IAM](../baseline/OA-DESIGN-BL-V1.0/BL-05.md#L311-L341)、[BL-05 SEC](../baseline/OA-DESIGN-BL-V1.0/BL-05.md#L484-L495)、[DEL-14 ORG/IAM](../baseline/OA-DD-BL-V1.0/DEL-14.md#L23-L53) 与 [DEL-14 SEC](../baseline/OA-DD-BL-V1.0/DEL-14.md#L196-L207) 为准。此表记录每项已有的**切片证据**，不重定义 QA、AT 或各入口的批准范围。
 
+- **Cloud 浏览器与目录切片**：项目自管 Chrome 的受信回环 HTTPS、绝对到期、本地和跨系统退出及两个独立迟到场景，补充 QA-IAM-01/03、QA-SEC-03。独立非所有者 JDBC 的固定查询和分页边界 15/15，补充 QA-ORG-02/06、QA-IAM-05/06。业务批的 OA HTTP 和正式授权尚待验证。[Cloud 技术证据](03a-cloud-integration.md)
 - **真实数据库切片**：[PostgreSQL 批次 44/44](03a-db-verification-result.md) 已通过主库 V001–V016、目录库 V001–V005 及所列 SQL 断言；以下带 FIXTURE 的 SQL 验证器已实跑；[JDBC 单独批次](03a-jdbc-verification-result.md) 的双连接围栏和 Hikari 复用另已通过 3/3。此切片不是对任何一行的完整产品验收。
 - **真实身份 API 切片**：[OA、Keycloak、PostgreSQL 回环 8/8](03a-pm01-native-api-result.md)，覆盖 IAM-01/03、ORG-01、SEC-03/04 的 Bearer 认证、选岗、跨租户拒绝、TLS、IdP 会话撤销和审计持久化；未验证浏览器、Cookie、MFA、重置、完整多租户应用或正式权限。
 - **真实回调与同源会话切片**：[受控 HTTP 客户端 7/7](03a-pm01-native-servlet-result.md)补充 IAM-01/03 和 SEC-03/06，实际验证 SDK 回调、Cookie 响应属性、CSRF、选岗和本地退出；不是 Chrome、MFA、重置或跨系统注销验收。

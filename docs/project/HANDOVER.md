@@ -1,5 +1,7 @@
 # 03‑A 跨客户端交接
 
+Cloud 开发续接请先看[技术证据与集成交接](../stage03/03a-cloud-integration.md)。项目自管 Chrome 已在开启沙箱和 TLS 校验的独立配置中完成限定用例。下文保留原批次结果。
+
 ## 从哪里接手
 
 - 从公开仓库 [03‑A 开发分支](https://github.com/ioannes78/intelligent-oa/tree/stage03/03-a-local) 接手。本批增量以远端快照 `bb32f5b441c2eaa5a4a1e00b6730aa8c9fe2b082` 为同步基点，固定起点为 `32c6f0d1083e3e9842497e51a79862b3a50d95d4`；用实际 Git 分支 HEAD 核对最新快照。本次同步只覆盖该分支，不改 `main` `fb578316fe2be8b54bc372aec07e06beb9cbc729`、V8 `231b1ed524340dbe76ea2c6ba47f459bafca3ce3` 或历史交接分支，不自动合并。
