@@ -1,11 +1,22 @@
 -- NOT-RUN. Synthetic rollback only, in a disposable authorized OA database,
 -- connected directly as the dedicated migration owner after V011. Single session:
 -- does not verify concurrency, authority, receipts, Outbox, or TX-01 integration.
+-- After V012, opt in with psql -v oa_verify_v011_v012=on to also verify the
+-- read projection against these actual V011 appends before rolling back.
 \set ON_ERROR_STOP on
+\if :{?oa_verify_v011_v012}
+\else
+\set oa_verify_v011_v012 off
+\endif
 BEGIN ISOLATION LEVEL READ COMMITTED;
 SET LOCAL search_path = pg_catalog;
 SET LOCAL row_security = on;
 SET LOCAL TIME ZONE 'Pacific/Honolulu';
+\if :oa_verify_v011_v012
+SET LOCAL oa.verify_v011_v012 = 'on';
+\else
+SET LOCAL oa.verify_v011_v012 = 'off';
+\endif
 
 DO $acl$
 DECLARE
@@ -332,6 +343,47 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'Existing audit streams did not retain their independent sequencing';
     END IF;
+
+    IF current_setting('oa.verify_v011_v012') = 'on' THEN
+        DECLARE
+            first_at timestamptz;
+            second_at timestamptz;
+            projected jsonb[];
+            other_event record;
+        BEGIN
+            SELECT event.occurred_at INTO STRICT first_at FROM ops.audit_record AS event WHERE event.id = executions[1];
+            SELECT event.occurred_at INTO STRICT second_at FROM ops.audit_record AS event WHERE event.id = executions[2];
+            SELECT array_agg(to_jsonb(r) - 'ordinality' ORDER BY r.ordinality) INTO projected
+            FROM ops.read_grant_audit_page(t,c,lo,hi,NULL,NULL,3) WITH ORDINALITY AS r;
+            IF projected IS DISTINCT FROM ARRAY[
+                jsonb_build_object('tenant_id',t,'scoped_company',c,'id',executions[1],
+                                   'action_code','grant.activate','outcome','ALLOW','occurred_at',first_at),
+                jsonb_build_object('tenant_id',t,'scoped_company',c,'id',executions[2],
+                                   'action_code','grant.revoke','outcome','ALLOW','occurred_at',second_at)
+            ] THEN
+                RAISE EXCEPTION 'V012 did not return exactly the two V011 events on the expected scope';
+            END IF;
+
+            IF (SELECT array_agg(r.id) FROM ops.read_grant_audit_page(t,c,lo,hi,first_at,executions[1],2) AS r)
+                  IS DISTINCT FROM ARRAY[executions[2]]
+               OR EXISTS (SELECT FROM ops.read_grant_audit_page(t,d,lo,hi,NULL,NULL,2)) THEN
+                RAISE EXCEPTION 'V012 cursor or historical company scope failed on the V011 events';
+            END IF;
+            BEGIN
+                PERFORM 1 FROM ops.read_grant_audit_page(other_t,c,lo,hi,NULL,NULL,2);
+                RAISE EXCEPTION 'V012 accepted an unbound tenant with a reused V011 ID';
+            EXCEPTION WHEN insufficient_privilege THEN NULL;
+            END;
+            PERFORM set_config('oa.tenant_id', other_t::text, true);
+            SELECT * INTO STRICT other_event FROM ops.read_grant_audit_page(other_t,c,lo,hi,NULL,NULL,2);
+            IF (other_event.tenant_id,other_event.scoped_company,other_event.id,other_event.action_code,other_event.outcome)
+                  IS DISTINCT FROM (other_t,c::text,executions[1],'grant.activate'::text,'ALLOW'::text) THEN
+                RAISE EXCEPTION 'V012 did not isolate the reused V011 ID within its own tenant';
+            END IF;
+            RAISE NOTICE 'PASS V011 to V012 projection, cursor, company scope, and tenant isolation';
+        END;
+    END IF;
+
     PERFORM set_config('oa.tenant_id', '', true);
     IF EXISTS (SELECT FROM ops.audit_record) THEN RAISE EXCEPTION 'Audit rows visible without a tenant'; END IF;
 END $fixture$;

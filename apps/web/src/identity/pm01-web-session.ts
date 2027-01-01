@@ -11,16 +11,33 @@ export interface Pm01WebSessionMetadata extends Pm01WebSessionBinding {
 type Failure = { readonly ok: false; readonly error: { readonly kind: 'auth' | 'unavailable'; readonly message: string } }
 export type Pm01WebSessionMetadataResult = { readonly ok: true; readonly data: Pm01WebSessionMetadata } | Failure
 export type Pm01WebSessionLogoutResult = { readonly ok: true } | Failure
+export interface Pm04Organization {
+  readonly kind: 'COMPANY' | 'DEPARTMENT'
+  readonly id: string
+  readonly name: string
+}
+export interface Pm04OrganizationPage {
+  readonly items: readonly Pm04Organization[]
+  readonly cursor: string | null
+}
+type DirectoryFailure = { readonly ok: false; readonly error: { readonly kind: 'auth' | 'denied' | 'unavailable' } }
+type DirectoryResult = { readonly ok: true; readonly data: Pm04OrganizationPage } | DirectoryFailure
 
 export interface Pm01WebSessionClient {
   /** Transport metadata only. The caller must independently read the profile before treating it as available. */
   readMetadata(options?: { readonly signal?: AbortSignal }): Promise<Pm01WebSessionMetadataResult>
   /** Use the binding retained for the session being ended; a failed or interrupted request is not confirmation. */
   logout(binding: Pm01WebSessionBinding, options?: { readonly signal?: AbortSignal }): Promise<Pm01WebSessionLogoutResult>
+  readOrganizations(sessionMarker: string, cursor: string | null, options?: { readonly signal?: AbortSignal }): Promise<DirectoryResult>
 }
 
 const metadataPath = '/oidc/pm01/session'
 const logoutPath = '/oidc/pm01/logout'
+const directoryPath = '/oidc/pm01/orgs'
+const directoryPageSize = 20
+const directoryByteLimit = 32 * 1024
+const cursorPattern = /^[0-9a-f]{32}$/
+const rowIdPattern = /^(?!00000000-0000-0000-0000-000000000000$)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const markerPattern = /^(?!0{32}$)[0-9a-f]{32}$/
 const csrfPattern = /^[A-Za-z0-9_-]{1,256}$/
 const requestIdPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
@@ -38,25 +55,39 @@ export function createPm01WebSessionClient(fetcher: typeof fetch = browserFetch)
     logout(binding, options) {
       return request(fetcher, { kind: 'logout', binding }, options?.signal)
     },
+    readOrganizations(sessionMarker, cursor, options) {
+      return request(fetcher, { kind: 'directory', sessionMarker, cursor }, options?.signal)
+    },
   }
 }
 
 type MetadataOperation = { kind: 'metadata' }
 type LogoutOperation = { kind: 'logout'; binding: Pm01WebSessionBinding }
+type DirectoryOperation = { kind: 'directory'; sessionMarker: string; cursor: string | null }
 
 function request(fetcher: typeof fetch, operation: MetadataOperation, callerSignal?: AbortSignal): Promise<Pm01WebSessionMetadataResult>
 function request(fetcher: typeof fetch, operation: LogoutOperation, callerSignal?: AbortSignal): Promise<Pm01WebSessionLogoutResult>
-async function request(fetcher: typeof fetch, operation: MetadataOperation | LogoutOperation, callerSignal?: AbortSignal):
-  Promise<Pm01WebSessionMetadataResult | Pm01WebSessionLogoutResult> {
+function request(fetcher: typeof fetch, operation: DirectoryOperation, callerSignal?: AbortSignal): Promise<DirectoryResult>
+async function request(fetcher: typeof fetch, operation: MetadataOperation | LogoutOperation | DirectoryOperation,
+  callerSignal?: AbortSignal): Promise<Pm01WebSessionMetadataResult | Pm01WebSessionLogoutResult | DirectoryResult> {
   let response: Response | undefined
   try {
     const logout = operation.kind === 'logout'
     const headers = new Headers({ Accept: 'application/json' })
+    let path = logout ? logoutPath : metadataPath
     if (logout) {
       const binding = parseBinding(operation.binding?.sessionMarker, operation.binding?.csrfToken)
       if (!binding) return failure('unavailable')
       headers.set('X-OA-Web-Session', binding.sessionMarker)
       headers.set('X-CSRF-TOKEN', binding.csrfToken)
+    }
+    if (operation.kind === 'directory') {
+      const { sessionMarker, cursor } = operation
+      if (!matches(sessionMarker, markerPattern) || (cursor !== null && !matches(cursor, cursorPattern))) {
+        return failure('unavailable')
+      }
+      headers.set('X-OA-Web-Session', sessionMarker)
+      path = cursor === null ? directoryPath : `${directoryPath}?cursor=${cursor}`
     }
     if (callerSignal?.aborted) return failure('unavailable')
 
@@ -64,7 +95,7 @@ async function request(fetcher: typeof fetch, operation: MetadataOperation | Log
     const origin = globalThis.location?.origin
     const base = origin ? new URL(origin) : undefined
     if (!base || base.protocol !== 'https:' || base.origin !== origin) return failure('unavailable')
-    const url = new URL(logout ? logoutPath : metadataPath, base).href
+    const url = new URL(path, base).href
     const timeout = AbortSignal.timeout(10_000)
     const signal = callerSignal ? AbortSignal.any([callerSignal, timeout]) : timeout
     response = await fetcher(url, {
@@ -73,13 +104,18 @@ async function request(fetcher: typeof fetch, operation: MetadataOperation | Log
     })
     if (signal.aborted || !expectedResponse(response, url)) return failure('unavailable')
     // Never parse or surface an error body, auth challenge, correlation ID or exception text.
-    if (response.status === 401 || response.status === 403) return failure('auth')
+    if (response.status === 401) return failure('auth')
+    if (response.status === 403) return operation.kind === 'directory' ? { ok: false, error: { kind: 'denied' } } : failure('auth')
     if (logout) {
       const contentLength = response.headers.get('content-length')
       return response.status === 204 && (contentLength === null || contentLength === '0')
         && await hasNoBody(response, signal) && !signal.aborted ? { ok: true } : failure('unavailable')
     }
     if (response.status !== 200 || !matches(response.headers.get('content-type'), jsonTypePattern)) return failure('unavailable')
+    if (operation.kind === 'directory') {
+      const data = parseDirectory(await readJson(response, signal, directoryByteLimit, JSON.parse))
+      return !signal.aborted && data ? { ok: true, data } : failure('unavailable')
+    }
     const data = parseMetadata(await readJson(response, signal))
     return !signal.aborted && data ? { ok: true, data } : failure('unavailable')
   } catch {
@@ -127,13 +163,35 @@ function parseMetadata(json: unknown): Pm01WebSessionMetadata | undefined {
   return Object.freeze({ expiresAtMs, ...binding })
 }
 
-async function readJson(response: Response, signal: AbortSignal): Promise<unknown> {
+function parseDirectory(json: unknown): Pm04OrganizationPage | undefined {
+  if (!hasFields(json, 'requestId', 'traceId', 'data', 'meta')
+    || !matches(json.requestId, requestIdPattern) || !matches(json.traceId, traceIdPattern)
+    || !hasFields(json.meta, 'cursor') || !Array.isArray(json.data) || json.data.length > directoryPageSize) return
+  const { cursor } = json.meta
+  if (cursor !== null && (!matches(cursor, cursorPattern) || json.data.length !== directoryPageSize)) return
+  const items: Pm04Organization[] = []
+  const seen = new Set<string>()
+  for (const row of json.data) {
+    if (!hasFields(row, 'kind', 'id', 'name') || (row.kind !== 'COMPANY' && row.kind !== 'DEPARTMENT')
+      || !matches(row.id, rowIdPattern) || typeof row.name !== 'string' || !row.name.trim()
+      || row.name.length > 400 || [...row.name].length > 200 || /[\u0000-\u001f\u007f-\u009f\ud800-\udfff]/u.test(row.name)) return
+    const key = `${row.kind}:${row.id}`
+    if (seen.has(key)) return
+    seen.add(key)
+    items.push({ kind: row.kind, id: row.id, name: row.name })
+  }
+  return { items, cursor }
+}
+
+async function readJson(response: Response, signal: AbortSignal, limit = metadataByteLimit,
+  parse: (text: string) => unknown = strictJson): Promise<unknown> {
   const length = response.headers.get('content-length')
-  if (!response.body || (length !== null && (!matches(length, /^[0-9]{1,4}$/) || Number(length) > metadataByteLimit))) return
+  if (!response.body || (length !== null && (length.length > String(limit).length
+    || !matches(length, /^[0-9]+$/) || Number(length) > limit))) return
   const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
   let text = ''
-  if (await readBounded(response.body, signal, metadataByteLimit, bytes => { text += decoder.decode(bytes, { stream: true }) })) {
-    return strictJson(text + decoder.decode())
+  if (await readBounded(response.body, signal, limit, bytes => { text += decoder.decode(bytes, { stream: true }) })) {
+    return parse(text + decoder.decode())
   }
 }
 
