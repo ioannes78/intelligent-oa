@@ -1,4 +1,6 @@
 # 可恢复环境 Runbook V1.0
+
+恢复前先读 `python3 -B scripts/handoff/handoff.py environment` 返回的规则入口，按 [高效工程执行 V1.0](AI-ENGINEERING.md) 比较当前任务的宿主、工具、依赖和配置。复用未受影响的恢复证据，使用已有脚本预检或定向恢复；失败时保留摘要与日志路径。
 历史版本以 ../architecture/dependencies.json、../stage02c/dependency-inventory.json、closeout.md 为依据（实际观察版本，不等于发布锁）。Node 24.24.0、npm 11.21.3、Java 21、Maven 3.10.3、Python 3.12.16、PostgreSQL 17.12/pgvector 0.8.0、Keycloak 26.8.4、RabbitMQ 4.4.2、SeaweedFS 4.59、Tesseract 5.5.0 为已观察/实测候选。
 1. 使用 handoff.py environment 及现存 scripts/dev/preflight.py 作只读盘点。命令存在不证明完整 JDK/版本/可运行。
 2. 对缺项在授权宿主核验官方来源、精确版本、摘要、许可和风险，优先复用已验证隔离制品；不使用浮动包、未知镜像、禁用证书、默认公网暴露。已有 npm lock；Java/Python 完整发布锁/SBOM 尚未完成。历史 Maven 3.9.16 风险不自动重用。
@@ -8,7 +10,7 @@
 ## XAI-03 实测离线恢复（2026-12-30）
 环境输入是经过历史摘要核验的制品根目录（含 downloads、postgresql-lab 等）及独立 Maven、npm 缓存。示例路径仅为参数，非宿主固定要求。缓存不得入Git或发送给未经授权服务。源清单见 recovery/artifact-manifest.json；官方来源证据见 V8 stage02c-verified.json/ dependency-inventory.json。新宿主如缺文件按授权从官方取精确版本并匹配摘要，不自动联网。
 ```bash
-python3 scripts/recovery/recover.py verify --source /authorized/verified-tools
+python3 scripts/recovery/recover.py verify --summary --source /authorized/verified-tools
 python3 scripts/recovery/recover.py restore-tools --source /authorized/verified-tools --destination /isolated/new-build-tools
 python3 scripts/recovery/recover.py restore-services --source /authorized/verified-tools --destination /isolated/new-service-files
 bash scripts/recovery/build-offline.sh /isolated/new-build-tools /authorized/m2-repository /authorized/npm-cache /isolated/new-build-run

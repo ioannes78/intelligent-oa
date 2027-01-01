@@ -1,4 +1,5 @@
-import hashlib,importlib.util,io,stat,tarfile,tempfile,unittest
+import hashlib,importlib.util,io,json,stat,tarfile,tempfile,unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 SCRIPT=Path(__file__).resolve().parents[2]/'scripts/recovery/recover.py'
@@ -12,6 +13,22 @@ class RecoveryTests(unittest.TestCase):
   self.assertEqual(m.verify(self.root,r)[0]['status'],'MATCH')
   p.write_bytes(b'b');self.assertEqual(m.verify(self.root,r)[0]['status'],'MISMATCH')
   p.unlink();self.assertEqual(m.verify(self.root,r)[0]['status'],'MISSING')
+ def test_verify_summary_reports_only_failed_records(self):
+  records=[dict(group='test',path=name,algorithm='sha256',digest=hashlib.sha256(b'a').hexdigest())
+           for name in ('present','missing')]
+  (self.root/'present').write_bytes(b'a')
+  for flags,exit_code,failed in ((['--summary'],2,True),([],2,True),(['--summary'],0,False)):
+   if not failed:(self.root/'missing').write_bytes(b'a')
+   out=io.StringIO()
+   with patch.object(m,'items',return_value=records), patch('sys.argv',['recover.py','verify','--source',str(self.root),*flags]), redirect_stdout(out):
+    self.assertEqual(exit_code,m.main())
+   result=json.loads(out.getvalue())
+   self.assertEqual(2,result['count'])
+   if flags:
+    self.assertNotIn('records',result)
+    self.assertEqual(1 if failed else 2,result['matched'])
+    self.assertEqual(['missing'] if failed else [],[r['path'] for r in result['failures']])
+   else:self.assertEqual(2,len(result['records']))
  def test_traversal(self):
   with self.assertRaises(ValueError):m.safe_file(self.root,'../x')
  def test_symlink(self):

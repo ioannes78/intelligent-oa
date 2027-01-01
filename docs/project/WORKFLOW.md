@@ -1,11 +1,13 @@
 # 跨 AI 协作、项目知识持久化及自动交接机制 V1.0
 ## 适用范围
 XAI-01 是 Stage 03-0 独立工程管理增量，不修改冻结设计。不绑定 AI 平台；任何 AI 或人工只需获准访问 Git、Python3 和仓库。
+
+各阶段默认执行 [AI 开发额度优化及高效工程执行 V1.0](AI-ENGINEERING.md)。接手先从 `handoff.py snapshot` 获取当前任务、下一步和规则入口，再按影响范围阅读和验证。
 ## 接手
 1. 核对仓库当前可见性、远端分支、固定提交和 CI 触发。当前 `ioannes78/intelligent-oa` 为公开仓库；只读可见不授予写入权限，只同步已获准公开的源码与脱敏资料。禁止外部 AI 未经企业授权获取项目数据；不要复制个人 token。
-2. 以指定交接提交检出独立工作副本。读取 AGENTS.md、HANDOVER、state、OPEN_ISSUES、INDEX 与源证据。若远端 HEAD 与交接不一致，先停并核对。
-3. 运行只读检查：`python3 scripts/handoff/handoff.py check`；`python3 scripts/handoff/handoff.py environment`；`python3 scripts/handoff/handoff.py snapshot`。输出不含远端 URL、环境变量值或修改文件内容。环境这里只盘点命令是否存在与锁/隔离环境文件，不执行依赖，不能视作版本、构建或安全验收。
-4. 运行 python3 scripts/recovery/check_baselines.py 核对已归档设计原件及编号；需要开发环境恢复时参见 ENVIRONMENT.md；未获批准的安装、网络或服务启动不执行。检查原设计和任务授权再进入编码。
+2. 以指定交接提交检出独立工作副本。读取 AGENTS.md、HANDOVER 和当前任务涉及的状态、遗留、冻结条目及源证据。若远端 HEAD 与交接不一致，先停并核对。
+3. 运行只读交接快照，快照会执行入口检查。单独诊断结构失败时用 `python3 scripts/handoff/handoff.py check`。新宿主或环境变化时用 `python3 scripts/handoff/handoff.py environment`，它只盘点命令、锁文件和隔离环境是否存在。输出不含远端 URL、环境变量值或修改文件内容。
+4. 按 AGENTS.md 运行冻结清单校验。恢复环境时从 [环境 Runbook](ENVIRONMENT.md) 选择受影响制品及验证，遵循既有安装、网络和服务启动授权。
 ## 一次迭代
 独立任务分支（建议 feature/<task>-<agent>）；一个写入责任者每分支。多 AI 各自工作树，不共享未提交修改；先完成模块契约及任务分界。代码变更须对应真实原需求/工作包或已批准变更，缺设计不编码。测试、审计、回滚方案及证据随提交维护；禁止自动合并或强推。
 ## 交接

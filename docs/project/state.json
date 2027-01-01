@@ -1,5 +1,6 @@
 {
   "schema_version": 1,
+  "engineering_workflow": "docs/project/AI-ENGINEERING.md",
   "updated_date": "2027-01-01",
   "repository": "ioannes78/intelligent-oa",
   "baseline": {

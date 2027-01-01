@@ -156,18 +156,27 @@ def restore_services(source, dest, records):
     return {'status':'RESTORED','groups':sorted({r['group'] for r in chosen}),
             'scope':'verified extraction and wheel staging only; no system installation, configuration or services'}
 def main():
-    p=argparse.ArgumentParser(description=__doc__)
+    p=argparse.ArgumentParser(description=__doc__,
+        epilog='Read docs/project/AI-ENGINEERING.md and docs/project/ENVIRONMENT.md before recovery.')
     p.add_argument('command',choices=['verify','restore-tools','restore-services'])
     p.add_argument('--source',required=True,type=Path)
     p.add_argument('--destination',type=Path)
+    p.add_argument('--summary',action='store_true',help='verify: list only counts and failed records')
     a=p.parse_args()
+    if a.summary and a.command!='verify':p.error('--summary requires verify')
     try:
         src=a.source.resolve(strict=True)
         if not src.is_dir():raise ValueError('source must be directory')
         records=items()
         if a.command=='verify':
-            r=verify(src,records);ok=all(x['status']=='MATCH' for x in r)
-            print(json.dumps({'status':'MATCH' if ok else 'BLOCKED','count':len(r),'records':r},indent=2));return 0 if ok else 2
+            r=verify(src,records)
+            failures=[item for item in r if item['status']!='MATCH']
+            result={'status':'BLOCKED' if failures else 'MATCH','count':len(r)}
+            if a.summary:
+                result.update(matched=len(r)-len(failures),failures=failures)
+            else:
+                result['records']=r
+            print(json.dumps(result,indent=2));return 2 if failures else 0
         if a.destination is None:raise ValueError('destination required')
         dest=a.destination.absolute()
         fn=restore_tools if a.command=='restore-tools' else restore_services

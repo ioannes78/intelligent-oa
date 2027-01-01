@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+ENGINEERING_RULES = "docs/project/AI-ENGINEERING.md"
 REQUIRED = (
     "AGENTS.md", "CLAUDE.md", "GEMINI.md", "docs/project/HANDOVER.md",
     "docs/project/PROJECT_STATUS.md", "docs/project/SECURITY_RULES.md",
@@ -14,7 +15,7 @@ REQUIRED = (
     "docs/project/ENVIRONMENT.md", "docs/baseline/INDEX.md",
     "docs/stage03/work-plan-v1.0.md", "docs/stage02c/conditional-closure.md",
     "docs/architecture/dependencies.json", "apps/web/package-lock.json",
-    "docs/project/state.json",
+    "docs/project/state.json", ENGINEERING_RULES,
 )
 HEX40 = re.compile(r"[0-9a-f]{40}")
 
@@ -48,7 +49,10 @@ def check():
         failures.append("next")
     if not isinstance(s.get("authorization"), str) or not s["authorization"].strip():
         failures.append("authorization")
+    if s.get("engineering_workflow") != ENGINEERING_RULES:
+        failures.append("engineering_workflow")
     return {"check": "PASS" if not failures else "FAIL", "failures": failures,
+            "engineering_workflow": ENGINEERING_RULES,
             "gates": s.get("gates", {}), "scope": "entry files and state shape only; not G1/G2 acceptance"}
 
 def environment():
@@ -58,6 +62,7 @@ def environment():
              "services/ai-agent/.venv/bin/python", "services/workers/.venv/bin/python")
     return {"commands_present": {k: bool(shutil.which(k)) for k in commands},
             "files_present": {k: (ROOT/k).is_file() for k in files},
+            "engineering_workflow": ENGINEERING_RULES,
             "expected_candidates": json.loads((ROOT/"docs/architecture/dependencies.json").read_text()),
             "scope": "presence only; version/build/runtime verification NOT-RUN"}
 
@@ -84,6 +89,7 @@ def snapshot():
     return {"repository": s["repository"], "branch": branch, "head": head,
             "tree": tree, "dirty": dirty, "baseline": s["baseline"], "gates": s["gates"],
             "stage02c": s["stage02c"], "stage03": s["stage03"], "task": s["task"],
+            "engineering_workflow": s["engineering_workflow"],
             "next": s["next"], "authorization": s["authorization"],
             "scope": "local Git only; independently verify remote, access and CI before writes"}
 
