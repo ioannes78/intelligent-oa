@@ -2,7 +2,9 @@
 
 ## 并行增量
 
-**PM-01 真实 Chrome MFA。** 合成回环联测 4 组通过。真实 Keycloak 签发的密码单因素会话已进入 OA，资料读取仍返回 403。错误 OTP 被 Keycloak 拒绝。另一次新登录通过密码和 OTP 后，OA 资料返回 200。Chrome 沙箱、证书校验和 OA 实际验签及实时内省全程开启。已核实临时实例清理。证据位于 Cloud 工作区 `stage03a-admission/PM-01-live-mfa`。既有 SSO 会话升阶、自助恢复和正式身份批仍待运行。
+**PM-01 真实 Chrome MFA。** 合成回环联测 4 组通过。真实 Keycloak 签发的密码单因素会话已进入 OA，资料读取仍返回 403。错误 OTP 被 Keycloak 拒绝。另一次新登录通过密码和 OTP 后，OA 资料返回 200。Chrome 沙箱、证书校验和 OA 实际验签及实时内省全程开启。已核实临时实例清理。证据位于 Cloud 工作区 `stage03a-admission/PM-01-live-mfa`。OA 发起的 SSO 会话升阶、自助恢复和正式身份批仍待运行。
+
+**PM-01 既有 SSO 升阶的 IdP 切片。** Keycloak 在一次性回环 HTTPS 上通过 4 项验证。密码会话不能静默取得更高保证等级。补做 OTP 后，同一会话达到 ACR 2，AMR 含密码与 OTP，签名令牌的 `auth_time` 随升阶增加 3 秒，后续静默取令牌时保持该时间。每次使用固定公钥验签和实时内省。该批为受控 OIDC 客户端，OA 发起升阶、Cookie 替换和真实 Chrome 升阶仍待接入。证据位于 Cloud 工作区 `stage03a-admission/PM-01-sso-stepup`。
 
 - **PM-01。** 资料读取 MFA 可在回环测试实例显式启用。要求配置可信 ACR、认证方法与因子族映射、两个独立因子及有效时限，缺失或无效配置阻止装配。默认关闭。定向离线 48/48。真实 IdP 升阶、恢复与正式身份批仍待验证。
 - **PM-04。** 同源目录展示随当前任职显示，支持首、续页、401 退出及 403 无权反馈。前后端浏览器入口均需显式启用。实际 Chrome 7 组断言通过，1280px 显示首页，390px 切换下一页且无水平溢出，401 清除目录并显示重新登录。合成实例已清理，证据位于 Cloud 工作区 `stage03a-admission/PM-04-directory-ui-trial`。
