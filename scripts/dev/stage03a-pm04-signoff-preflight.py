@@ -143,6 +143,31 @@ def _matches(pattern, value):
 
 def validate_preflight(raw):
     """Check only bounded JSON structure, textual alias conflicts and scope."""
+    _check_index(raw, allow_missing=False)
+    return READY
+
+
+def review_status(raw):
+    """Report only fixed field names for unresolved items in a partial index."""
+    missing = _check_index(raw, allow_missing=True)
+    return {
+        "status": "NEEDS_INPUT" if missing else READY,
+        "missing": missing,
+        "references_resolved": False,
+        "authorization_granted": False,
+        "qa_updated": False,
+    }
+
+
+def _check_index(raw, *, allow_missing):
+    missing = []
+
+    def required(value, valid, field, rejection):
+        if allow_missing and value is None:
+            missing.append(field)
+        elif not valid(value):
+            raise Rejected(rejection)
+
     index = _decode(raw)
     scope, distinct_from, candidate = _synthetic_policy()
     _object(index, _template(scope), "unexpected or missing index fields")
@@ -154,41 +179,44 @@ def validate_preflight(raw):
 
     # The packet permits R02/R03 only with separate authority; even R11 does
     # not grant anything. A shaped reference is not proof of that authority.
-    if index["approver_candidate_template"] not in (candidate, "R02", "R03"):
-        raise Rejected("expected a permitted approver candidate template")
+    required(index["approver_candidate_template"], lambda value: value in (candidate, "R02", "R03"),
+             "approver_candidate_template", "expected a permitted approver candidate template")
     aliases = index["natural_person_aliases"]
     _object(aliases, PERSON_FIELDS, "unexpected or missing natural-person slots")
     for role in PERSON_FIELDS:
-        if not _matches(PERSON, aliases[role]):
-            raise Rejected(f"opaque natural-person alias required for {role}")
+        required(aliases[role], lambda value: _matches(PERSON, value),
+                 f"natural_person_aliases.{role}", f"opaque natural-person alias required for {role}")
     approver = aliases["independent_permission_approver"]
-    if any(approver == aliases[role] for role in distinct_from):
+    if approver is not None and any(approver == aliases[role] for role in distinct_from):
         raise Rejected("permission approver must differ from owner, requester, beneficiary and executor")
-    if aliases["configuration_executor"] == aliases["technical_reviewer"]:
+    executor = aliases["configuration_executor"]
+    if executor is not None and executor == aliases["technical_reviewer"]:
         raise Rejected("technical reviewer must differ from configuration executor")
 
     refs = index["record_refs"]
     _object(refs, RECORD_FIELDS, "unexpected or missing private record slots")
     for field in RECORD_FIELDS:
-        if not _matches(RECORD, refs[field]):
-            raise Rejected(f"opaque private record reference required for {field}")
-    if refs["pilot_tenant_ref"] == refs["pilot_company_ref"]:
+        required(refs[field], lambda value: _matches(RECORD, value),
+                 f"record_refs.{field}", f"opaque private record reference required for {field}")
+    if refs["pilot_tenant_ref"] is not None and refs["pilot_tenant_ref"] == refs["pilot_company_ref"]:
         raise Rejected("pilot tenant and company require separate opaque references")
     separate = index["company_master_has_separate_maintainer"]
     confirmation = index["company_master_ownership_confirmation_ref"]
-    if type(separate) is not bool:
-        raise Rejected("explicit company-master maintainer choice required")
-    if separate and not _matches(RECORD, confirmation):
-        raise Rejected("separate company-master maintainer requires an opaque confirmation reference")
-    if not separate and confirmation is not None:
+    required(separate, lambda value: type(value) is bool,
+             "company_master_has_separate_maintainer", "explicit company-master maintainer choice required")
+    if separate is True:
+        required(confirmation, lambda value: _matches(RECORD, value),
+                 "company_master_ownership_confirmation_ref",
+                 "separate company-master maintainer requires an opaque confirmation reference")
+    elif confirmation is not None:
         raise Rejected("company-master confirmation must be null without a separate maintainer")
-    return READY
+    return missing
 
 
 class _Parser(argparse.ArgumentParser):
     def error(self, _):
         # argparse's default diagnostics may echo user-supplied paths/options.
-        self.exit(2, "Specify either --template or one sanitized JSON input file (see --help).\n")
+        self.exit(2, "Specify --template or one sanitized JSON input file, optionally with --status (see --help).\n")
 
 
 def main():
@@ -197,15 +225,22 @@ def main():
         "Assign the same alias to the same natural person across roles in the private index. "
         "Use PM04-PRIVATE-PERSON- or PM04-PRIVATE-RECORD- followed by 32 lowercase hex digits. "
         "References are not resolved. Exit 0 on template output or readiness for human review; "
-        "1 on rejected input and 2 on usage errors."
+        "1 on rejected input or an incomplete status report and 2 on usage errors."
     ))
     mode = cli.add_mutually_exclusive_group(required=True)
     mode.add_argument("--template", action="store_true", help="emit a blank, intentionally incomplete index")
     mode.add_argument("input", nargs="?", type=Path, help="read a local regular JSON file (maximum 8 KiB)")
+    cli.add_argument("--status", action="store_true", help="report missing fields as JSON; valid incomplete input exits 1")
     args = cli.parse_args()
+    if args.status and args.template:
+        cli.error(None)
     try:
         if args.template:
             print(json.dumps(template(), indent=2))
+        elif args.status:
+            result = review_status(_read_bounded(args.input))
+            print(json.dumps(result, indent=2))
+            return 1 if result["missing"] else 0
         else:
             print(validate_preflight(_read_bounded(args.input)))
     except Rejected as exc:

@@ -12,12 +12,24 @@ import internal.intelligentoa.organization.DirectoryReadPort;
 import internal.intelligentoa.organization.DirectoryReadPort.Entry;
 import internal.intelligentoa.organization.DirectoryReadPort.Kind;
 import internal.intelligentoa.organization.DirectoryReadPort.Page;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.Signature;
+import java.security.interfaces.RSAPublicKey;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.BeansException;
 import org.springframework.context.annotation.ComponentScan;
@@ -26,7 +38,6 @@ import org.springframework.core.env.MapPropertySource;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockServletContext;
 import org.springframework.security.oauth2.core.DefaultOAuth2AuthenticatedPrincipal;
-import org.springframework.security.oauth2.server.resource.introspection.BadOpaqueTokenException;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
@@ -35,8 +46,12 @@ import tools.jackson.databind.json.JsonMapper;
 class DirectoryOrgReadControllerTest {
     private static final String ORGS = "/api/v1/orgs", PEOPLE = "/api/v1/people";
     private static final String FLAG = "oa.directory.org-read.enabled";
-    private static final String AUTH = "Bearer synthetic-active";
     private static final String ISSUER = "https://issuer.example.invalid/realms/synthetic";
+    private static final String KEY_ID = "pm04-fixture-rsa";
+    private static final Instant NOW = Instant.parse("2026-12-30T10:15:30Z");
+    private static final Instant EXPIRES = NOW.plusSeconds(90);
+    private static final KeyPair SIGNING_PAIR = signingPair();
+    private static final String AUTH = "Bearer " + accessToken();
     private static final String INTERNAL = "synthetic-private-diagnostic";
     private static final String CURSOR = "a".repeat(32);
     private static final UUID DEPARTMENT = new UUID(0, 1);
@@ -88,6 +103,32 @@ class DirectoryOrgReadControllerTest {
                 assertEquals("PM-04 directory runtime is not attested", rootCause.getMessage());
                 assertNull(rootCause.getCause());
                 assertFalse(error.getMessage().contains(INTERNAL));
+            }
+        }
+    }
+
+    @Test void unsignedLoopbackAuthenticationFailsBeforeRuntimeAttestation() {
+        try (var context = enabled()) {
+            singleton(context, "testAuthentication", new Pm01Authentication(
+                    token -> fail("Authentication during startup"), ISSUER, "oa-api", "oa-web"));
+            singleton(context, "testRuntime", (DirectoryOrgReadRuntime) () -> fail("Attestation for unsigned route"));
+            var failure = assertThrows(BeansException.class, context::refresh).getMostSpecificCause();
+            assertEquals("PM-04 requires signed access token verification", failure.getMessage());
+        }
+    }
+
+    @Test void unsignedOrMismatchedBearerNeverReachesTheDirectoryReader() throws Exception {
+        try (var context = enabled()) {
+            singleton(context, "testAuthentication", authentication("mismatched-live-subject"));
+            singleton(context, "testRuntime", (DirectoryOrgReadRuntime) () ->
+                    (who, size, cursor) -> fail("Unverified bearer reached directory"));
+            context.refresh();
+            var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+            for (var authorization : List.of("Bearer synthetic-active", AUTH)) {
+                var response = mvc.perform(get(ORGS + "?pageSize=1&cursor=" + CURSOR)
+                        .header("Authorization", authorization)).andReturn().getResponse();
+                assertEquals(401, response.getStatus());
+                assertRejection(response, "AUTH_REQUIRED");
             }
         }
     }
@@ -167,6 +208,40 @@ class DirectoryOrgReadControllerTest {
         }
     }
 
+    @Test void aPreviouslyUsableCursorCannotReachTheDirectoryAfterLiveSessionRevocation() throws Exception {
+        var active = new AtomicBoolean(true);
+        var reads = new AtomicInteger();
+        try (var context = enabled()) {
+            singleton(context, "testAuthentication", authentication("synthetic-human", active::get));
+            singleton(context, "testRuntime", (DirectoryOrgReadRuntime) () -> (who, size, cursor) -> {
+                reads.incrementAndGet();
+                assertEquals(1, size);
+                if (cursor == null) {
+                    return new Page(List.of(new Entry(Kind.DEPARTMENT, DEPARTMENT, "Synthetic department")), CURSOR);
+                }
+                assertEquals(CURSOR, cursor);
+                return new Page(List.of(new Entry(Kind.COMPANY, new UUID(0, 2), "Synthetic company")), null);
+            });
+            context.refresh();
+            var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+            var first = mvc.perform(get(ORGS + "?pageSize=1").header("Authorization", AUTH)).andReturn().getResponse();
+            assertEquals(200, first.getStatus());
+            var cursor = JSON.readTree(first.getContentAsByteArray()).get("meta").get("cursor").stringValue();
+            assertEquals(CURSOR, cursor);
+
+            var continuation = ORGS + "?pageSize=1&cursor=" + cursor;
+            var allowed = mvc.perform(get(continuation).header("Authorization", AUTH)).andReturn().getResponse();
+            assertEquals(200, allowed.getStatus());
+            assertEquals(2, reads.get());
+
+            active.set(false);
+            var revoked = mvc.perform(get(continuation).header("Authorization", AUTH)).andReturn().getResponse();
+            assertEquals(401, revoked.getStatus());
+            assertRejection(revoked, "AUTH_REQUIRED");
+            assertEquals(2, reads.get());
+        }
+    }
+
     private static void assertRejection(MockHttpServletResponse response, String code) {
         assertEquals("no-store", response.getHeader("Cache-Control"));
         var body = JSON.readTree(response.getContentAsByteArray());
@@ -194,12 +269,52 @@ class DirectoryOrgReadControllerTest {
     }
 
     private static Pm01Authentication authentication() {
-        return new Pm01Authentication(token -> {
-            if (!"synthetic-active".equals(token)) throw new BadOpaqueTokenException(INTERNAL);
-            return new DefaultOAuth2AuthenticatedPrincipal("synthetic", Map.of("active", true, "iss", ISSUER,
-                    "sub", "synthetic-human", "sid", "synthetic-session", "azp", "oa-web",
-                    "aud", List.of("oa-api"), "exp", Instant.now().plusSeconds(90)), List.of());
-        }, ISSUER, "oa-api", "oa-web");
+        return authentication("synthetic-human");
+    }
+
+    private static Pm01Authentication authentication(String liveSubject) {
+        return authentication(liveSubject, () -> true);
+    }
+
+    private static Pm01Authentication authentication(String liveSubject, BooleanSupplier active) {
+        return new Pm01Authentication(token ->
+                new DefaultOAuth2AuthenticatedPrincipal("synthetic", Map.of("active", active.getAsBoolean(), "iss", ISSUER,
+                    "sub", liveSubject, "sid", "synthetic-session", "azp", "oa-web",
+                    "aud", List.of("oa-api"), "exp", EXPIRES), List.of()),
+                ISSUER, "oa-api", "oa-web",
+                Optional.of(new Pm01SignedAccessToken((RSAPublicKey) SIGNING_PAIR.getPublic(), KEY_ID)),
+                Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    private static KeyPair signingPair() {
+        try {
+            var generator = KeyPairGenerator.getInstance("RSA");
+            generator.initialize(2048);
+            return generator.generateKeyPair();
+        } catch (GeneralSecurityException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
+    private static String accessToken() {
+        var header = """
+                {"alg":"RS256","typ":"JWT","kid":"%s"}
+                """.formatted(KEY_ID);
+        var payload = """
+                {"iss":"%s","sub":"synthetic-human","sid":"synthetic-session","aud":"oa-api",
+                 "azp":"oa-web","typ":"Bearer","iat":%d,"exp":%d}
+                """.formatted(ISSUER, NOW.getEpochSecond(), EXPIRES.getEpochSecond());
+        try {
+            var encoding = Base64.getUrlEncoder().withoutPadding();
+            var input = encoding.encodeToString(header.getBytes(StandardCharsets.UTF_8)) + "."
+                    + encoding.encodeToString(payload.getBytes(StandardCharsets.UTF_8));
+            var signer = Signature.getInstance("SHA256withRSA");
+            signer.initSign(SIGNING_PAIR.getPrivate());
+            signer.update(input.getBytes(StandardCharsets.US_ASCII));
+            return input + "." + encoding.encodeToString(signer.sign());
+        } catch (GeneralSecurityException failure) {
+            throw new IllegalStateException(failure);
+        }
     }
 
     @EnableWebMvc

@@ -38,15 +38,16 @@ const denied = () => json({ ...ids, error: { code: 'AUTH_REQUIRED', safeMessage:
 const unavailable = () => json({ ...ids, error: { code: 'DEPENDENCY_UNAVAILABLE', safeMessage: '所需服务暂不可用。', retryable: true } }, 503)
 const logoutAck = () => new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } })
 
-function fixture(t, { enabled = true, pageOrigin = origin } = {}) {
-  const states = [], requests = [], navigations = []
+function fixture(t, { enabled = true, pageOrigin = origin, directoryEnabled = false } = {}) {
+  const states = [], requests = [], navigations = [], directoryStates = []
   globalThis.location = { origin: pageOrigin, href: `${pageOrigin}/?next=https://example.invalid#x`,
     assign: value => navigations.push(value) }
   t.after(() => { delete globalThis.location })
   t.mock.method(globalThis, 'fetch', (url, init) => new Promise((resolve, reject) => {
     requests.push({ url, init, resolve, reject })
   }))
-  const page = createPm01PageSession(enabled, state => states.push(state))
+  const page = createPm01PageSession(enabled, state => states.push(state),
+    directoryEnabled ? { notify: state => directoryStates.push(state) } : undefined)
   t.after(() => page.deactivate())
   const paths = () => requests.map(request => `${request.init.method} ${new URL(request.url, origin).pathname}`)
   async function startProfile() {
@@ -55,14 +56,82 @@ function fixture(t, { enabled = true, pageOrigin = origin } = {}) {
     await new Promise(setImmediate)
     return { starting, reading: requests.at(-1) }
   }
-  async function start() {
+  async function start(value = profile) {
     const { starting, reading } = await startProfile()
-    reading.resolve(ok(profile))
+    reading.resolve(ok(value))
     await starting
     assert.equal(page.state.kind, 'ready')
   }
-  return { page, states, requests, navigations, paths, startProfile, start }
+  return { page, states, requests, navigations, paths, startProfile, start, directoryStates }
 }
+
+const firstCursor = 'a'.repeat(32)
+const organizationRows = Array.from({ length: 20 }, (_, i) => ({
+  kind: 'DEPARTMENT', id: `11111111-0000-4000-8000-${(100 + i).toString().padStart(12, '0')}`, name: `合成部门 ${i + 1}`,
+}))
+const organizationPage = (data, cursor = null) => json({ ...ids, data, meta: { cursor } })
+
+test('organization directory needs its own switch, a confirmed appointment and an explicit action', async t => {
+  const f = fixture(t, { directoryEnabled: true })
+  await f.page.readOrganizations()
+  await f.start()
+  await f.page.readOrganizations()
+  assert.deepEqual(f.paths(), ['GET /oidc/pm01/session', 'GET /oidc/pm01/me'])
+  assert.deepEqual(f.directoryStates, [])
+  assert.match(app, /VITE_PM04_ORG_READ_ENABLED === 'true'/)
+  assert.match(app, /v-if="directoryEnabled && ready\.profile\.context"/)
+})
+
+test('organization pages use only same-origin cookie reads and the last server cursor, then 401 retires the session', async t => {
+  const f = fixture(t, { directoryEnabled: true })
+  await f.start({ ...profile, context: appointment, rowVersion: 1 })
+  await f.page.readOrganizations(true)
+  assert.equal(f.requests.length, 2)
+  const first = f.page.readOrganizations()
+  const request = f.requests.at(-1)
+  assert.equal(request.url, `${origin}/oidc/pm01/orgs`)
+  expectRequest(request, { sessionMarker: marker })
+  await f.page.readOrganizations()
+  assert.equal(f.requests.length, 3)
+  request.resolve(organizationPage(organizationRows, firstCursor))
+  await first
+  assert.deepEqual(f.directoryStates.at(-1), { kind: 'ready', items: organizationRows, cursor: firstCursor })
+  const next = f.page.readOrganizations(true)
+  assert.equal(f.requests.at(-1).url, `${origin}/oidc/pm01/orgs?cursor=${firstCursor}`)
+  f.requests.at(-1).resolve(organizationPage([{ ...organizationRows[0], name: '第二页' }]))
+  await next
+  assert.deepEqual(f.directoryStates.at(-1).items.map(item => item.name), ['第二页'])
+  const reload = f.page.readOrganizations()
+  f.requests.at(-1).resolve(denied())
+  await reload
+  assert.equal(f.page.state.kind, 'expired')
+  assert.equal(f.directoryStates.at(-1).kind, 'idle')
+  await f.page.readOrganizations()
+  assert.equal(f.requests.length, 5)
+})
+
+test('directory 403 and unsafe payloads stay local, and refresh drops late results', async t => {
+  const f = fixture(t, { directoryEnabled: true })
+  await f.start({ ...profile, context: appointment, rowVersion: 1 })
+  let read = f.page.readOrganizations()
+  f.requests.at(-1).resolve(json({}, 403))
+  await read
+  assert.equal(f.directoryStates.at(-1).kind, 'denied')
+  assert.equal(f.page.state.kind, 'ready')
+  read = f.page.readOrganizations()
+  f.requests.at(-1).resolve(organizationPage([{ ...organizationRows[0], kind: 'PERSON' }]))
+  await read
+  assert.equal(f.directoryStates.at(-1).kind, 'unavailable')
+  read = f.page.readOrganizations()
+  const old = f.requests.at(-1)
+  const refreshing = f.page.refresh()
+  assert.equal(old.init.signal.aborted, true)
+  assert.equal(f.directoryStates.at(-1).kind, 'idle')
+  old.resolve(organizationPage(organizationRows, firstCursor))
+  f.requests.at(-1).resolve(ok({ ...profile, context: appointment, rowVersion: 1 }))
+  await Promise.all([read, refreshing])
+  assert.equal(f.directoryStates.at(-1).kind, 'idle')
+})
 
 function expectRequest(request, { sessionMarker = null, csrfToken = null } = {}) {
   assert.equal(request.init.mode, 'same-origin')

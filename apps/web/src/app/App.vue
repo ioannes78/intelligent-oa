@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId } from 'vue'
 import type { Pm01Appointment } from '../identity/pm01'
-import { canBeginPm01Login, createPm01PageSession, type Pm01PageState } from './pm01-page-session'
+import { canBeginPm01Login, createPm01PageSession, type OrganizationDirectoryState, type Pm01PageState } from './pm01-page-session'
 
 const id = useId()
 const panel = ref<HTMLElement | null>(null)
 const statusLine = ref<HTMLElement | null>(null)
+const directoryStatus = ref<HTMLElement | null>(null)
+const directoryEnabled = import.meta.env.VITE_PM04_ORG_READ_ENABLED === 'true'
+const directory = shallowRef<OrganizationDirectoryState>({ kind: 'idle' })
 type Ready = Extract<Pm01PageState, { kind: 'ready' }>
 const choice = shallowRef<{ snapshot: Ready; appointment: Pm01Appointment } | null>(null)
 let pageActive = false
@@ -13,7 +16,7 @@ const session = createPm01PageSession(import.meta.env.VITE_PM01_WEB_SESSION_ENAB
   choice.value = null
   state.value = next
   if (next.kind === 'expired' && panel.value?.contains(document.activeElement)) focusStatus()
-})
+}, directoryEnabled ? { notify: next => { directory.value = next } } : undefined)
 const state = shallowRef<Pm01PageState>(session.state)
 
 const ready = computed(() => state.value.kind === 'ready' ? state.value : null)
@@ -29,6 +32,16 @@ const chosen = computed(() => {
 })
 const sessionControls = computed(() => state.value.kind === 'ready' || state.value.kind === 'error')
 const mayLogIn = computed(() => canBeginPm01Login(state.value))
+const directoryMessage = computed(() => {
+  const current = directory.value
+  switch (current.kind) {
+    case 'idle': return ''
+    case 'loading': return '正在读取组织目录。'
+    case 'ready': return current.items.length ? `本页 ${current.items.length} 项。` : '当前没有可显示的组织。'
+    case 'denied': return '当前任职无法读取组织目录。'
+    case 'unavailable': return '暂时无法读取组织目录，请从首页重试。'
+  }
+})
 const statusText = computed(() => {
   const current = state.value
   switch (current.kind) {
@@ -65,6 +78,12 @@ function logoutFromUi() {
 function refreshProfile() {
   focusStatus()
   void session.refresh()
+}
+
+function readOrganizations(nextPage = false) {
+  if (!pageActive) return
+  directoryStatus.value?.focus()
+  void session.readOrganizations(nextPage)
 }
 
 function chooseAppointment(appointment: Pm01Appointment) {
@@ -122,7 +141,7 @@ onBeforeUnmount(() => {
     <header class="page-header">
       <p class="eyebrow">智能 OA · PM-01</p>
       <h1>登录与当前任职</h1>
-      <p>本页仅处理登录入口和任职上下文，不提供业务入口。</p>
+      <p>通过可信入口登录后，可查看当前任职。</p>
     </header>
 
     <section ref="panel" class="card" :aria-labelledby="`${id}-session-title`">
@@ -167,6 +186,23 @@ onBeforeUnmount(() => {
           </button>
         </fieldset>
         <p v-else>{{ ready.profile.context ? '没有其他可显示的任职。' : '暂无可显示的任职，请刷新或联系管理员。' }}</p>
+
+        <section v-if="directoryEnabled && ready.profile.context" class="context directory" :aria-labelledby="`${id}-directory-title`">
+          <h3 :id="`${id}-directory-title`">组织目录</h3>
+          <p ref="directoryStatus" class="directory-status" role="status" aria-atomic="true" tabindex="-1">{{ directoryMessage }}</p>
+          <ul v-if="directory.kind === 'ready' && directory.items.length" class="directory-list">
+            <li v-for="item in directory.items" :key="`${item.kind}:${item.id}`">
+              <span class="muted">{{ item.kind === 'COMPANY' ? '公司' : '部门' }}</span>
+              <bdi>{{ item.name }}</bdi>
+            </li>
+          </ul>
+          <div class="actions">
+            <button type="button" :disabled="directory.kind === 'loading'" @click="readOrganizations()">
+              {{ directory.kind === 'idle' ? '读取组织目录' : '重新读取首页' }}
+            </button>
+            <button v-if="directory.kind === 'ready' && directory.cursor" type="button" @click="readOrganizations(true)">下一页</button>
+          </div>
+        </section>
       </template>
     </section>
   </main>
@@ -194,7 +230,7 @@ button {
 }
 button.primary { color: #fff; background: #2563b9; border-color: #2563b9; }
 button:disabled { color: #526275; background: #eef1f5; border-color: #bcc9d7; cursor: not-allowed; }
-:where(button, input):focus-visible, .status:focus { outline: 2px solid #154985; outline-offset: 3px; }
+:where(button, input):focus-visible, .status:focus, .directory-status:focus { outline: 2px solid #154985; outline-offset: 3px; }
 .context { padding-block: .875rem; border-block: 1px solid #dde5ed; }
 .context-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem 1rem; }
 dt { color: #526275; font-size: .875rem; }
@@ -209,8 +245,13 @@ legend { padding-inline: .25rem; font-weight: 650; }
 .choice:focus-within { outline: 2px solid #154985; outline-offset: 1px; }
 .choice input { margin: .3rem 0 0; accent-color: #2563b9; }
 .choice-detail { display: block; color: #526275; }
+.directory { border-block-end: 0; }
+.directory-status:empty:not(:focus) { margin: 0; }
+.directory-list { margin: 0; padding: 0; list-style: none; }
+.directory-list li { display: grid; grid-template-columns: 4rem minmax(0, 1fr); gap: .5rem; padding: .5rem 0; border-block-end: 1px solid #dde5ed; }
 @media (max-width: 30rem) {
   .context-details { grid-template-columns: minmax(0, 1fr); }
   .actions { flex-direction: column; }
+  .directory-list li { grid-template-columns: minmax(0, 1fr); gap: .125rem; }
 }
 </style>

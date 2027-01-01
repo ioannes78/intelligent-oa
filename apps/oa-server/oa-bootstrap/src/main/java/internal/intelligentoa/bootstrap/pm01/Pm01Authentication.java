@@ -59,11 +59,11 @@ final class Pm01Authentication {
     }
 
     /** For an already SDK-validated browser session only; no browser path may use the legacy unsigned lab mode. */
-    AuthenticatedSession authenticateBrowser(String accessToken, String expectedIssuer, String expectedSubject,
-                                            String expectedSid, Instant expectedExpiry) {
+    Authentication authenticateBrowserWithEvidence(String accessToken, String expectedIssuer, String expectedSubject,
+                                                   String expectedSid, Instant expectedExpiry) {
         var authentication = bindBrowserAccess(accessToken, expectedIssuer, expectedSubject, expectedSid);
         if (!authentication.expiry().equals(expectedExpiry)) throw new Failure(AUTH_REQUIRED);
-        return authentication.session();
+        return authentication;
     }
 
     Authentication bindBrowserAccess(String accessToken, String expectedIssuer, String expectedSubject, String expectedSid) {
@@ -118,6 +118,11 @@ final class Pm01Authentication {
             throw new Failure(AUTH_REQUIRED);
         }
         return new TokenIdentity(subject, sid, audiences, expiry);
+    }
+
+    /** Startup requirement for governed routes that cannot use the legacy unsigned loopback mode. */
+    boolean usesSignedAccessTokens() {
+        return signedVerifier.isPresent();
     }
 
     record Authentication(AuthenticatedSession session, Optional<Pm01MfaEvidencePolicy.VerifiedEvidence> mfa,

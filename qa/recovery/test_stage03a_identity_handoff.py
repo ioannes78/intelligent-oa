@@ -119,10 +119,14 @@ class IdentityHandoffTest(unittest.TestCase):
         for raw, reason in ((data.replace(b'"schema": 1', b'"schema": 1, "schema": 1'), b"duplicate JSON key"),
                             (data.replace(b'"sub":', b'"sub": "unused", "sub":', 1), b"duplicate JSON key"),
                             (data + b"{}", b"invalid UTF-8 JSON"), (b"\xff", b"invalid UTF-8 JSON"),
-                            (b"[" * 4000 + b"]" * 4000, b"invalid UTF-8 JSON"),
                             (b" " * (8192 + 1), b"exceeds 8 KiB")):
             with self.subTest(reason=reason):
                 self.check_rejected(raw, reason)
+        # Deep arrays must fail even when the decoder can parse them.
+        deep = self.run_cli(b"[" * 4000 + b"]" * 4000, "--approved-reference", str(self.reference))
+        self.assertEqual((1, b""), (deep.returncode, deep.stdout))
+        self.assertIn(deep.stderr.strip(), (b"DRY-RUN REJECTED: invalid UTF-8 JSON",
+                                           b"DRY-RUN REJECTED: expected the version 1 facts schema"))
         self.candidate["schema"] = True
         self.check_rejected(self.encoded(self.candidate), b"version 1 facts schema")
 

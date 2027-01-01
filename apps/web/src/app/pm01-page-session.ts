@@ -1,6 +1,6 @@
 import { createSameOriginPm01Client } from '../identity/pm01'
 import { createSameOriginPm01Session, type Pm01SessionState } from '../identity/pm01-session'
-import { createPm01WebSessionClient, type Pm01WebSessionBinding } from '../identity/pm01-web-session'
+import { createPm01WebSessionClient, type Pm01WebSessionBinding, type Pm04OrganizationPage } from '../identity/pm01-web-session'
 
 export type Pm01PageState = Pm01SessionState | {
   readonly kind: 'disabled' | 'checking' | 'metadata-error' | 'redirecting' | 'logout-pending' | 'logout-confirmed' | 'logout-unconfirmed'
@@ -10,6 +10,10 @@ type BoundSession = {
   readonly binding: Pm01WebSessionBinding
   readonly controller: ReturnType<typeof createSameOriginPm01Session>
 }
+
+export type OrganizationDirectoryState =
+  | { readonly kind: 'idle' | 'loading' | 'denied' | 'unavailable' }
+  | ({ readonly kind: 'ready' } & Pm04OrganizationPage)
 
 const loginPath = '/oidc/pm01/login'
 
@@ -26,7 +30,8 @@ export function canBeginPm01Login(state: Pm01PageState): boolean {
 }
 
 /** One document's cookie-session binding. No automatic rebinding or retried writes. */
-export function createPm01PageSession(buildEnabled: boolean, notify: (state: Pm01PageState) => void) {
+export function createPm01PageSession(buildEnabled: boolean, notify: (state: Pm01PageState) => void,
+  directory?: { notify: (state: OrganizationDirectoryState) => void }) {
   const loginUrl = buildEnabled ? loginUrlFor(globalThis.location?.origin) : undefined
   const web = loginUrl ? createPm01WebSessionClient() : undefined
   let state: Pm01PageState = { kind: web ? 'signed-out' : 'disabled' }
@@ -35,8 +40,18 @@ export function createPm01PageSession(buildEnabled: boolean, notify: (state: Pm0
   let generation = 0
   let pending: AbortController | undefined
   let bound: BoundSession | undefined
+  let directoryPending: AbortController | undefined
+  let directoryState: OrganizationDirectoryState = { kind: 'idle' }
+
+  function publishDirectory(next: OrganizationDirectoryState) {
+    directoryState = next
+    directory?.notify(next)
+  }
 
   function publish(next: Pm01PageState) {
+    directoryPending?.abort()
+    directoryPending = undefined
+    if (directoryState.kind !== 'idle') publishDirectory({ kind: 'idle' })
     state = next
     notify(next)
   }
@@ -148,9 +163,36 @@ export function createPm01PageSession(buildEnabled: boolean, notify: (state: Pm0
     })
   }
 
+  async function readOrganizations(nextPage = false) {
+    if (!directory || !active || !web || !bound || directoryPending) return
+    bound.controller.checkExpiry()
+    if (!bound || state.kind !== 'ready' || !state.profile.context) return
+    let cursor = null
+    if (nextPage) {
+      if (directoryState.kind !== 'ready' || !directoryState.cursor) return
+      cursor = directoryState.cursor
+    }
+    const session = bound
+    const op = new AbortController()
+    directoryPending = op
+    publishDirectory({ kind: 'loading' })
+    const result = await web.readOrganizations(session.binding.sessionMarker, cursor, { signal: op.signal })
+    session.controller.checkExpiry()
+    if (directoryPending !== op || bound !== session) return
+    directoryPending = undefined
+    if (result.ok) {
+      if (cursor !== null && result.data.cursor === cursor) publishDirectory({ kind: 'unavailable' })
+      else publishDirectory({ kind: 'ready', ...result.data })
+    } else if (result.error.kind === 'auth') {
+      session.controller.end('expired')
+    } else {
+      publishDirectory({ kind: result.error.kind })
+    }
+  }
+
   return {
     get state() { return state },
-    activate, deactivate, beginLogin, logout,
+    activate, deactivate, beginLogin, logout, readOrganizations,
     checkExpiry() { if (active) bound?.controller.checkExpiry() },
     refresh() {
       if (state.kind === 'ready' || state.kind === 'error') return operation(controller => controller.refresh())

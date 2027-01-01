@@ -7,12 +7,14 @@ import static internal.intelligentoa.common.ApiProtocol.ErrorCode.INVALID_REQUES
 import internal.intelligentoa.common.ApiProtocol;
 import internal.intelligentoa.common.ApiProtocol.Failure;
 import internal.intelligentoa.common.ApiProtocol.RequestIds;
-import internal.intelligentoa.identity.IdentityContextService.AuthenticatedSession;
 import internal.intelligentoa.identity.IdentityContextService.ContextView;
 import internal.intelligentoa.identity.IdentityContextService.ProfileView;
+import internal.intelligentoa.organization.DirectoryReadPort.Page;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Pattern;
@@ -29,11 +31,25 @@ final class Pm01WebSessionBoundary {
     private final Pm01Authentication authentication;
     private final Pm01Controller.Operations operations;
     private final Clock clock;
+    private final Optional<Pm01MfaEvidencePolicy> profileMfa;
 
     Pm01WebSessionBoundary(Pm01Authentication authentication, Pm01Controller.Operations operations, Clock clock) {
+        this(authentication, operations, clock, Optional.empty());
+    }
+
+    /** Local candidate with an explicit server-supplied policy. The Spring runtime defaults to off. */
+    static Pm01WebSessionBoundary requiringProfileMfa(Pm01Authentication authentication,
+                                                     Pm01Controller.Operations operations, Clock clock,
+                                                     Pm01MfaEvidencePolicy profileMfa) {
+        return new Pm01WebSessionBoundary(authentication, operations, clock, Optional.of(profileMfa));
+    }
+
+    private Pm01WebSessionBoundary(Pm01Authentication authentication, Pm01Controller.Operations operations, Clock clock,
+                                  Optional<Pm01MfaEvidencePolicy> profileMfa) {
         this.authentication = Objects.requireNonNull(authentication);
         this.operations = Objects.requireNonNull(operations);
         this.clock = Objects.requireNonNull(clock);
+        this.profileMfa = profileMfa;
     }
 
     /**
@@ -55,10 +71,27 @@ final class Pm01WebSessionBoundary {
 
     /** Correlation only: marker cannot load a session. The transport must first load the current cookie session. */
     ProfileView profile(ServerSession current, String presentedMarker, BooleanSupplier stillCurrent, RequestIds ids) {
-        var actor = authenticate(current, presentedMarker, stillCurrent);
-        var profile = operations.profile(actor, ids);
+        var verified = authenticate(current, presentedMarker, stillCurrent);
+        requireProfileEvidence(verified);
+        var profile = operations.profile(verified.session(), ids);
         recheck(current, stillCurrent);
+        requireProfileEvidence(verified);
         return profile;
+    }
+
+    private void requireProfileEvidence(Pm01Authentication.Authentication verified) {
+        if (profileMfa.isPresent() && !profileMfa.get().satisfies(verified.mfa().orElse(null))) {
+            throw new Failure(ACCESS_DENIED);
+        }
+    }
+
+    Page readDirectory(
+            ServerSession current, String presentedMarker, BooleanSupplier stillCurrent,
+            DirectoryOrgReadRuntime.Organizations directory, int pageSize, String cursor) throws SQLException {
+        var actor = authenticate(current, presentedMarker, stillCurrent);
+        var page = directory.readOrganizations(actor.session(), pageSize, cursor);
+        recheck(current, stillCurrent);
+        return page;
     }
 
     /** The HTTP integration must supply a verified CSRF decision and the current-session readback for this request. */
@@ -70,7 +103,7 @@ final class Pm01WebSessionBoundary {
         }
         String key = ApiProtocol.idempotencyKey(idempotencyKey);
         var actor = authenticate(current, presentedMarker, stillCurrent);
-        var result = operations.select(actor, appointment, version, key, ids);
+        var result = operations.select(actor.session(), appointment, version, key, ids);
         // A post-effect session change cannot retroactively undo a commit, but must suppress its response.
         recheck(current, stillCurrent);
         return result;
@@ -82,13 +115,14 @@ final class Pm01WebSessionBoundary {
         authenticate(current, current.marker(), stillCurrent);
     }
 
-    private AuthenticatedSession authenticate(ServerSession current, String presentedMarker, BooleanSupplier stillCurrent) {
+    private Pm01Authentication.Authentication authenticate(ServerSession current, String presentedMarker,
+                                                           BooleanSupplier stillCurrent) {
         if (current == null || !marker(presentedMarker) || !presentedMarker.equals(current.marker())
                 || !fresh(current, clock.instant())) throw new Failure(AUTH_REQUIRED);
-        var human = authentication.authenticateBrowser(current.accessToken(), current.issuer(), current.subject(),
+        var verified = authentication.authenticateBrowserWithEvidence(current.accessToken(), current.issuer(), current.subject(),
                 current.sid(), current.accessExpiry());
         recheck(current, stillCurrent);
-        return human;
+        return verified;
     }
 
     private void recheck(ServerSession current, BooleanSupplier stillCurrent) {

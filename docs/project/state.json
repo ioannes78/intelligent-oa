@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "engineering_workflow": "docs/project/AI-ENGINEERING.md",
-  "updated_date": "2026-12-31",
+  "updated_date": "2027-01-01",
   "repository": "ioannes78/intelligent-oa",
   "baseline": {
     "ref": "stage02c-baseline",
@@ -222,7 +222,26 @@
     "pm01_http": "DEFAULT-OFF; SYNTHETIC-PASS; LIVE-NOT-RUN",
     "pm01_authoritative_self_service_policy": "S0-READ-ONLY-IMPLEMENTED; SYNTHETIC-JDBC-PASS; V004-SQL-VERIFIER-PASS; APPLICATION-INTEGRATION-NOT-RUN",
     "postgresql_pm01_v004_verifier": "NOT-RUN",
-    "local_service_cleanup": "PASS"
+    "local_service_cleanup": "PASS",
+    "cloud_local_integration_branch": "stage03/03-a-cloud-integration",
+    "cloud_technical_evidence": "docs/stage03/03a-cloud-integration.md",
+    "pm01_cloud_project_browser": "PASS-LIMITED; SANDBOX AND TLS VALIDATION ENABLED; LOGIN, APPOINTMENT, COOKIE ROTATION, LOCAL LOGOUT, ABSOLUTE EXPIRY, NORMAL CROSS-SYSTEM LOGOUT AND TWO SEPARATE LATE SCENARIOS",
+    "pm04_cloud_directory_independent_jdbc": "PASS-LIMITED; 15/15; SYNTHETIC AUTHORITY; LIVE OA HTTP NOT-RUN",
+    "pm01_cloud_profile_mfa_candidate": "DEFAULT-OFF; SYNTHETIC PASS; ENTERPRISE POLICY AND LIVE STEP-UP NOT-RUN",
+    "pm04_cloud_directory_signed_session_candidate": "DEFAULT-OFF; SYNTHETIC PASS; ATTESTED OA HTTP AND GOVERNED INPUT NOT-RUN",
+    "pm07_pm55_cloud_signoff_preflight": "STRUCTURAL REVIEW ONLY; SIX NEEDS_INPUT; V011 LIVE HISTORY AND APPROVAL NOT VERIFIED",
+    "cloud_integrated_offline_build": "PASS; MAVEN 19/19; JAVA 477 PASS AND 3 SKIPPED; VUE BUILD AND WEB 53/53; PYTHON 137/137 AND HANDOFF 6/6",
+    "pm04_cloud_signoff_status": "HISTORICAL ADMINISTRATIVE DRAFT; NOT A DEVELOPMENT PREREQUISITE",
+    "pm04_cloud_loopback_https_jdbc": "PASS-LIMITED; 14 CHECKS; REAL LOOPBACK HTTPS AND POSTGRESQL JDBC WITH SYNTHETIC INTROSPECTION",
+    "pm04_cloud_live_keycloak_https_jdbc": "PASS-LIMITED; 15 CHECKS; REAL KEYCLOAK CODE S256, SIGNATURE AND INTROSPECTION, REAL DIRECTORY HTTPS AND POSTGRESQL, OLD CURSOR AND TOKEN DENIED AFTER LOGOUT; BROWSER AND PRODUCT ACCEPTANCE NOT-RUN",
+    "pm04_cloud_real_two_tenant_tokens_and_pool": "PASS-LIMITED; 17 CHECKS; TWO REAL KEYCLOAK USERS, CROSS-TENANT DENIAL AT JDBC, SAME HIKARI PHYSICAL CONNECTION WITH TENANT CONTEXT CLEARED; SYNTHETIC APPOINTMENTS AND AUTHORITY",
+    "pm04_cloud_same_origin_browser": "PASS-LIMITED; 8 CHECK GROUPS; SANDBOX AND TLS VERIFIED, REAL KEYCLOAK AND VUE APPOINTMENT, FIRST AND NEXT PAGES, OLD COOKIE AND CURSOR DENIED AFTER LOGOUT",
+    "pm01_cloud_loopback_profile_mfa_config": "DEFAULT-OFF; FAIL-CLOSED CONFIGURATION; 48 TARGETED OFFLINE CHECKS",
+    "pm01_cloud_live_profile_mfa": "PASS-LIMITED; REAL CHROME AND KEYCLOAK; PASSWORD-ONLY 403, WRONG OTP DENIED, PASSWORD AND OTP 200",
+    "pm01_cloud_keycloak_sso_step_up": "PASS-LIMITED; 4 CONTROLLED OIDC CHECKS; HIGHER ACR REQUIRES INTERACTION, OTP UPGRADES SAME IDP SESSION, SIGNED AUTH_TIME ADVANCES AND SILENT REUSE PRESERVES IT; OA BROWSER WIRING AND RECOVERY NOT-RUN",
+    "pm55_cloud_v011_v012_projection": "PASS-LIMITED; DISPOSABLE POSTGRESQL, SYNTHETIC EXECUTION FACTS, PROJECTION, CURSOR, COMPANY AND TENANT BOUNDARIES; HTTP AND EXPORT NOT-RUN",
+    "pm04_cloud_directory_ui": "PASS-LIMITED; 7 REAL CHROME GROUPS, DESKTOP FIRST PAGE, 390PX CONTINUATION AND 401 SIGN-IN FEEDBACK",
+    "cloud_parallel_offline_build": "PASS; MAVEN 19/19, JAVA 479 PASS AND 3 SKIPPED, WEB 56/56, DEFAULT AND OPT-IN WEB BUILDS"
   },
   "historical_evidence": {
     "AG": "26/26 PASS-LIMITED",
@@ -231,8 +250,8 @@
     "compose": "PASS-STATIC-ONLY",
     "full_compose": "NOT-RUN"
   },
-  "next": "复用已通过的 SQL 44/44 与 JDBC 3/3。PM-01 的 Keycloak、PostgreSQL 与 OA Bearer API 三方回环 8/8 组有限通过，含真实选岗/审计落库和 IdP 注销后同一未过期令牌被拒；临时实例已清理。真实 SDK/Servlet 回调与本地会话/退出回环 7/7 组通过；未执行浏览器或验证实际浏览器 Cookie 策略。新版合成 MFA、IdP 撤销后 OA 拒绝及管理员辅助重置已通过；重置不自动撤销原令牌；Keycloak 定向复测 3/3，显式撤销仅使旧会话令牌失效，保留新会话；原批 FAIL 保留。用户在 Keycloak 确认退出 6/6：未到期原 OA Cookie 被拒，另一同账号会话仍有效；不是 OA 发起退出。Keycloak 固定退出返回契约 5/5；OA 发起及一次性回跳校验离线 6/6，默认关闭，三方受控 HTTP 8/8；实际浏览器与迟到 IdP 确认仍未验。下一步确认隔离自助恢复的回环捕获器与策略，准备浏览器终验。Chrome 五库已补齐但宿主沙箱仍阻断，浏览器和 22 项产品验收未运行。PM-04 已有正式签核空表和合成双席位，还需正式指定组织数据负责人和独立权限批准人，签核权威来源、首批同公司 org.read 和最小运行角色；未签核的业务入口保持关闭。C-OCI-01 保留。",
-  "authorization": "03-A 本地编码、离线构建、已确认的官方 OIDC/浏览器及 Debian 12 Chrome 缺项制品下载、私有依赖解包验证和当前工作区的隔离联调组件启动。只用合成数据、回环、一次性环境并在验收后清理；本次应用户要求本地提交并导出可校验增量包，仅限 stage03/03-a-local；未执行或授权本轮远端写入。仍不授权系统安装、宿主安全策略调整、换宿主、公网开放、业务权限放行、真实模型、付费 CI 或部署。",
+  "next": "复用已通过的浏览器、SQL 和 JDBC 切片。PM-01 复用 Keycloak SSO 升阶证据，推进 OA 固定升阶入口、会话替换及隔离自助恢复。PM-04/05 推进人员目录及组织与任职写入。PM-07 与 PM-55 复用 V011 至 V012 证据，接通应用内审批、审计 HTTP 及导出交付。在同一候选版本完成两批 22 项正式验收。C-OCI-01 继续阻断容器验收和生产发布。",
+  "authorization": "个人独立开发。本地开发和隔离联测按项目所有者直接指令推进，企业签核或私有工单从开发前置中移除。继续使用合成数据和回环环境，保留既有宿主安全、远端写入和发布限制。",
   "knowledge_recovery": {
     "frozen_documents": 20,
     "freeze_registers": 2,

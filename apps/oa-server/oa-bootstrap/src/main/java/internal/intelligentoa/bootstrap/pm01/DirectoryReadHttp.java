@@ -15,6 +15,7 @@ import java.sql.SQLException;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -36,14 +37,29 @@ final class DirectoryReadHttp {
     }
 
     ResponseEntity<?> organizations(HttpServletRequest request) {
-        return read(request, ORGS);
+        return read(request, ORGS, incoming -> bearerReader(incoming, false));
     }
 
     ResponseEntity<?> people(HttpServletRequest request) {
-        return read(request, PEOPLE);
+        return read(request, PEOPLE, incoming -> bearerReader(incoming, true));
     }
 
-    private ResponseEntity<?> read(HttpServletRequest request, String path) {
+    ResponseEntity<?> browserOrganizations(HttpServletRequest request, Pm01WebSessionHttp browser) {
+        return read(request, DirectoryBrowserReadController.PATH,
+                incoming -> browser.directoryReader(incoming, directory::readOrganizations));
+    }
+
+    private PageReader bearerReader(HttpServletRequest request, boolean people) {
+        var value = onlyHeader(request, HttpHeaders.AUTHORIZATION, AUTH_REQUIRED);
+        if (value == null || !value.regionMatches(true, 0, "Bearer ", 0, 7) || value.length() <= 7
+                || value.length() > 16_391) throw new Failure(AUTH_REQUIRED);
+        var actor = authentication.authenticate(value.substring(7));
+        return people ? (size, cursor) -> directory.readPeople(actor, size, cursor)
+                : (size, cursor) -> directory.readOrganizations(actor, size, cursor);
+    }
+
+    private ResponseEntity<?> read(HttpServletRequest request, String path, Function<HttpServletRequest, PageReader> authenticate) {
+        boolean browser = DirectoryBrowserReadController.PATH.equals(path);
         var incoming = request.getHeaders("X-Request-Id");
         String requestId = incoming.hasMoreElements() ? incoming.nextElement() : null;
         var ids = ApiProtocol.requestIds(incoming.hasMoreElements() ? null : requestId);
@@ -51,30 +67,25 @@ final class DirectoryReadHttp {
             if (!"GET".equals(request.getMethod()) || !(request.getContextPath() + path).equals(request.getRequestURI())) {
                 throw new Failure(INVALID_REQUEST);
             }
-            var value = onlyHeader(request, HttpHeaders.AUTHORIZATION, AUTH_REQUIRED);
-            if (value == null || !value.regionMatches(true, 0, "Bearer ", 0, 7) || value.length() <= 7
-                    || value.length() > 16_391) throw new Failure(AUTH_REQUIRED);
-            var actor = authentication.authenticate(value.substring(7));
+            var reader = authenticate.apply(request);
             var query = query(request.getQueryString());
             var length = onlyHeader(request, HttpHeaders.CONTENT_LENGTH, INVALID_REQUEST);
             if ((length != null && !"0".equals(length)) || request.getContentLengthLong() > 0
                     || request.getHeader(HttpHeaders.TRANSFER_ENCODING) != null
                     || request.getHeader(HttpHeaders.CONTENT_ENCODING) != null
                     || request.getInputStream().read() != -1) throw new Failure(INVALID_REQUEST);
-            boolean people = PEOPLE.equals(path);
-            var page = people ? directory.readPeople(actor, query.pageSize(), query.cursor())
-                    : directory.readOrganizations(actor, query.pageSize(), query.cursor());
-            return response(200).body(project(ids, page, query.pageSize(), people));
+            var page = reader.read(query.pageSize(), query.cursor());
+            return response(200, browser).body(project(ids, page, query.pageSize(), PEOPLE.equals(path)));
         } catch (Failure failure) {
             var safe = switch (failure.code()) {
                 case INVALID_REQUEST, AUTH_REQUIRED, ACCESS_DENIED, CONTEXT_INVALID, DEPENDENCY_UNAVAILABLE -> failure.code();
                 default -> DEPENDENCY_UNAVAILABLE;
             };
-            return reject(ids, safe);
+            return reject(ids, safe, browser);
         } catch (IOException ignored) {
-            return reject(ids, INVALID_REQUEST);
+            return reject(ids, INVALID_REQUEST, browser);
         } catch (SQLException | RuntimeException ignored) {
-            return reject(ids, DEPENDENCY_UNAVAILABLE);
+            return reject(ids, DEPENDENCY_UNAVAILABLE, browser);
         }
     }
 
@@ -130,16 +141,23 @@ final class DirectoryReadHttp {
         return value;
     }
 
-    private static ResponseEntity.BodyBuilder response(int status) {
-        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).header(HttpHeaders.CACHE_CONTROL, "no-store");
+    private static ResponseEntity.BodyBuilder response(int status, boolean browser) {
+        var response = ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON)
+                .header(HttpHeaders.CACHE_CONTROL, "no-store");
+        if (browser) response.header("Cross-Origin-Resource-Policy", "same-origin").header("X-Content-Type-Options", "nosniff");
+        return response;
     }
 
-    private static ResponseEntity<?> reject(RequestIds ids, ErrorCode code) {
-        var response = response(code.status());
-        if (code == AUTH_REQUIRED) response.header(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+    private static ResponseEntity<?> reject(RequestIds ids, ErrorCode code, boolean browser) {
+        var response = response(code.status(), browser);
+        if (code == AUTH_REQUIRED && !browser) response.header(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
         return response.body(ids.reject(code));
     }
 
     private record Query(int pageSize, String cursor) {}
     private record RowId(Kind kind, UUID id) {}
+    @FunctionalInterface
+    interface PageReader {
+        Page read(int size, String cursor) throws SQLException;
+    }
 }

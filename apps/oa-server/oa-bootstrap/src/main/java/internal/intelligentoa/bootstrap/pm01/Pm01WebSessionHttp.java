@@ -34,6 +34,15 @@ final class Pm01WebSessionHttp {
     ResponseEntity<?> profile(HttpServletRequest request) { return handle(request, false); }
     ResponseEntity<?> select(HttpServletRequest request) { return handle(request, true); }
 
+    DirectoryReadHttp.PageReader directoryReader(HttpServletRequest request, DirectoryOrgReadRuntime.Organizations directory) {
+        entry(request, false, DirectoryBrowserReadController.PATH);
+        String marker = marker(request);
+        csrf(request, false, marker);
+        var current = sessions.current(request);
+        return (pageSize, cursor) -> service.readDirectory(current, marker,
+                () -> current != null && current.equals(sessions.current(request)), directory, pageSize, cursor);
+    }
+
     ResponseEntity<?> metadata(HttpServletRequest request) {
         var ids = Pm01Controller.ids(request);
         try {

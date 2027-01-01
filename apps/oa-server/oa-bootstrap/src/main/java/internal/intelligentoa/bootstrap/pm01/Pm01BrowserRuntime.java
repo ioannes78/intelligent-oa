@@ -7,7 +7,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.Objects;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -21,6 +23,7 @@ import org.springframework.core.env.Environment;
 class Pm01BrowserRuntime {
     static final String LOGIN = "/oidc/pm01/login";
     static final String CALLBACK = "/oidc/pm01/callback";
+    private static final String PROFILE_MFA = "oa.pm01.web.profile-mfa.";
 
     @Bean
     WebSettings pm01BrowserSettings(Environment env, Pm01Configuration.Settings pm01) {
@@ -29,8 +32,38 @@ class Pm01BrowserRuntime {
 
     @Bean
     Pm01WebSessionBoundary pm01BrowserBoundary(@Qualifier("pm01Authentication") Pm01Authentication authentication,
-                                                 @Qualifier("pm01Operations") Pm01Controller.Operations operations) {
-        return new Pm01WebSessionBoundary(authentication, operations, Clock.systemUTC());
+                                                 @Qualifier("pm01Operations") Pm01Controller.Operations operations,
+                                                 Environment env, WebSettings web) {
+        return browserBoundary(authentication, operations, env, web, Clock.systemUTC());
+    }
+
+    static Pm01WebSessionBoundary browserBoundary(Pm01Authentication authentication, Pm01Controller.Operations operations,
+                                                 Environment env, WebSettings web, Clock clock) {
+        try {
+            String enabled = env.getProperty(PROFILE_MFA + "enabled", "false");
+            if ("false".equals(enabled)) return new Pm01WebSessionBoundary(authentication, operations, clock);
+            // This opt-in is limited to the isolated loopback candidate and does not authorize broader use.
+            var loopbackHosts = Set.of("127.0.0.1", "localhost");
+            if (!"true".equals(enabled) || !"127.0.0.1".equals(env.getProperty("server.address"))
+                    || !loopbackHosts.contains(web.origin().getHost())
+                    || !loopbackHosts.contains(URI.create(web.issuer()).getHost())) throw invalid();
+
+            var methodFamilies = new HashMap<String, String>();
+            for (var mapping : env.getRequiredProperty(PROFILE_MFA + "method-families").split(",", -1)) {
+                String[] pair = mapping.split("=", -1);
+                if (pair.length != 2 || methodFamilies.putIfAbsent(pair[0], pair[1]) != null) throw invalid();
+            }
+            var recognizer = new Pm01MfaEvidencePolicy.Recognizer(
+                    Set.of(env.getRequiredProperty(PROFILE_MFA + "trusted-acrs").split(",", -1)), methodFamilies,
+                    Set.of(env.getRequiredProperty(PROFILE_MFA + "required-families").split(",", -1)));
+            var policy = new Pm01MfaEvidencePolicy(recognizer,
+                    Duration.ofSeconds(Long.parseLong(env.getRequiredProperty(PROFILE_MFA + "max-authentication-age-seconds"))),
+                    Duration.ofSeconds(Long.parseLong(env.getRequiredProperty(PROFILE_MFA + "max-introspection-age-seconds"))),
+                    clock);
+            return Pm01WebSessionBoundary.requiringProfileMfa(authentication, operations, clock, policy);
+        } catch (RuntimeException ignored) {
+            throw new IllegalArgumentException("Invalid PM-01 browser profile MFA setup");
+        }
     }
 
     @Bean
