@@ -15,11 +15,13 @@ from urllib.parse import urlencode, urljoin, urlsplit
 from urllib.request import (HTTPRedirectHandler, HTTPCookieProcessor, HTTPSHandler,
                             ProxyHandler, build_opener)
 
+from capture import mailbox
 from recovery_link import provider_for
 
 MAX_HTML = 256 * 1024
 CLIENT = 'oa-pm01-human'
 CALLBACK = 'https://localhost:3443/oidc/pm01/callback'
+GENERIC_CONFIRMATION = 'You should receive an email shortly with further instructions.'
 
 
 class NativeRequestError(RuntimeError):
@@ -36,19 +38,37 @@ class ResetPage(HTMLParser):
         super().__init__()
         self.links = []
         self.forms = []
+        self.inputs = set()
+        self.text = []
         self.feed(markup)
         self.close()
 
     def handle_starttag(self, tag, attrs):
-        if tag not in ('a', 'form'):
+        if tag not in ('a', 'form', 'input'):
             return
         values = dict(attrs)
         if len(values) != len(attrs):
             return
-        if tag == 'a':
+        if tag == 'input':
+            self.inputs.add(values.get('name'))
+        elif tag == 'a':
             self.links.append(values.get('href'))
         elif (values.get('method') or '').lower() == 'post':
             self.forms.append(values.get('action'))
+
+
+    def handle_data(self, data):
+        self.text.append(data)
+
+
+def synthetic_login(value):
+    if isinstance(value, str) and re.fullmatch(r'pm01-[a-z0-9-]{1,50}', value):
+        return True
+    try:
+        mailbox(value)
+        return True
+    except ValueError:
+        return False
 
 
 def reset_url(value, issuer):
@@ -71,12 +91,13 @@ def only_reset_target(values, issuer):
     return targets[0]
 
 
-def submit_native_once(issuer, ca_path, username):
+def submit_native_once(issuer, ca_path, username, *, require_generic_confirmation=False,
+                       before_submit=None, request_timeout=4):
     """Return True only for an expected HTTP envelope; not proof of mail delivery."""
     try:
         provider_for(issuer)
-        if (not isinstance(username, str) or not re.fullmatch(r'pm01-[a-z0-9-]{1,50}', username)
-                or not Path(ca_path).is_absolute()):
+        if (not synthetic_login(username) or not Path(ca_path).is_absolute()
+                or type(request_timeout) is not int or not 1 <= request_timeout <= 15):
             raise ValueError
         tls = ssl.create_default_context(cafile=ca_path)
         if not tls.check_hostname or tls.verify_mode != ssl.CERT_REQUIRED:
@@ -92,7 +113,7 @@ def submit_native_once(issuer, ca_path, username):
         })
 
         def html(url, data=None):
-            with client.open(url, data, timeout=4) as response:
+            with client.open(url, data, timeout=request_timeout) as response:
                 if response.status != 200 or response.headers.get_content_type() != 'text/html':
                     raise ValueError
                 body = response.read(MAX_HTML + 1)
@@ -102,7 +123,14 @@ def submit_native_once(issuer, ca_path, username):
 
         login = ResetPage(html(auth))
         reset = ResetPage(html(only_reset_target(login.links, issuer)))
-        html(only_reset_target(reset.forms, issuer), urlencode({'username': username}).encode('ascii'))
+        target = only_reset_target(reset.forms, issuer)
+        if before_submit is not None:
+            before_submit()
+        confirmation = html(target, urlencode({'username': username}).encode('ascii'))
+        if require_generic_confirmation:
+            page = ResetPage(confirmation)
+            if page.text.count(GENERIC_CONFIRMATION) != 1:
+                raise ValueError
         return True
     except Exception:
         raise NativeRequestError('native recovery request did not return the expected synthetic flow') from None

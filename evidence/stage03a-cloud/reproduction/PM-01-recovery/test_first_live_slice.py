@@ -6,8 +6,8 @@ from unittest.mock import MagicMock, Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
 from first_live_slice import run_reviewed_mail_slice
-from native_request import CALLBACK, NativeRequestError, reset_url, submit_native_once
-from realm_fixture import REALM, mail_only_realm
+from native_request import CALLBACK, GENERIC_CONFIRMATION, NativeRequestError, reset_url, submit_native_once
+from realm_fixture import REALM, mail_only_realm, recovery_policy_realm, scoped_recovery_realm
 
 ISSUER = f'https://127.0.0.1:3543/realms/{REALM}'
 STRICT_TLS = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -39,6 +39,18 @@ class NativeRequestTest(unittest.TestCase):
         self.assertEqual(len(query['code_challenge'][0]), 43)
         self.assertEqual(open_reset, (ACTION, None))
         self.assertEqual(submit, (ACTION, b'username=pm01-mail'))
+
+    def test_policy_probe_accepts_synthetic_email_alias_and_requires_generic_confirmation(self):
+        with patch('native_request.ssl.create_default_context', return_value=STRICT_TLS), patch('native_request.build_opener') as opener:
+            http = opener.return_value
+            http.open.side_effect = [html(f'<a href="{ACTION}">Reset</a>'),
+                                     html(f'<form method="post" action="{ACTION}"></form>'),
+                                     html(f'<p>{GENERIC_CONFIRMATION}</p>')]
+            self.assertTrue(submit_native_once(ISSUER, Path('/temp/disposable-ca.crt'), 'target@oa.invalid',
+                                               require_generic_confirmation=True))
+            self.assertEqual(http.open.call_args.args[1], b'username=target%40oa.invalid')
+        with self.assertRaises(NativeRequestError):
+            submit_native_once(ISSUER, Path('/temp/disposable-ca.crt'), 'target@example.com')
 
     def test_target_exact_path_origin_and_realm(self):
         self.assertEqual(reset_url(ACTION, ISSUER), ACTION)
@@ -84,6 +96,22 @@ class FirstLiveSliceTest(unittest.TestCase):
         for rejected in ((3543, *args[1:]), (3525, args[1], 'someone@example.com', args[3])):
             with self.assertRaises(ValueError):
                 mail_only_realm(*rejected)
+
+    def test_policy_fixtures_keep_native_cooldown_and_isolate_scoped_action(self):
+        args = (3525, 'sender@oa.invalid', 'target@oa.invalid', 'pm01-mail')
+        realm = recovery_policy_realm(*args)
+        flow, = realm['authenticationFlows']
+        self.assertEqual(realm['resetCredentialsFlow'], flow['alias'])
+        email = flow['authenticationExecutions'][1]
+        self.assertEqual(email['authenticator'], 'reset-credential-email')
+        cooldown, = realm['authenticatorConfig']
+        self.assertEqual(email['authenticatorConfig'], cooldown['alias'])
+        self.assertEqual(cooldown['config']['emailResendCooldownSeconds'], '60')
+        scoped = scoped_recovery_realm(*args)
+        self.assertEqual(scoped['authenticationFlows'][0]['authenticationExecutions'][-1]['authenticator'],
+                         'pm01-synthetic-reset-password')
+        self.assertFalse(scoped['requiredActions'][0]['defaultAction'])
+        self.assertEqual(flow['authenticationExecutions'][-1]['authenticator'], 'reset-password')
 
     def test_negative_controls_require_specific_transport_evidence(self):
         for label in ('reject-untrusted-ca', 'reject-wrong-name'):

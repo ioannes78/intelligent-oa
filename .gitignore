@@ -41,6 +41,8 @@ evidence/
 !/evidence/stage03a-cloud/reproduction/PM-01-recovery/test_mail_slice.py
 !/evidence/stage03a-cloud/reproduction/PM-01-recovery/native_request.py
 !/evidence/stage03a-cloud/reproduction/PM-01-recovery/first_live_slice.py
+!/evidence/stage03a-cloud/reproduction/PM-01-recovery/cooldown_slice.py
+!/evidence/stage03a-cloud/reproduction/PM-01-recovery/reset_slice.py
 !/evidence/stage03a-cloud/reproduction/PM-01-recovery/realm_fixture.py
 !/evidence/stage03a-cloud/reproduction/PM-01-recovery/test_first_live_slice.py
 !/evidence/stage03a-cloud/reproduction/PM-01-recovery/revocation_scope.py

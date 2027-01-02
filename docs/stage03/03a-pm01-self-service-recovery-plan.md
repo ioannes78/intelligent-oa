@@ -1,6 +1,10 @@
 # PM‑01 自助密码恢复：隔离试验审批与验收清单
 
-**恢复试验参数已确认；SMTP 启动与目标隔离仍待核准，自助恢复未运行。** [合成恢复策略记录](../../qa/fixtures/stage03a_pm01_recovery_policy.json)固定链接 300 秒、每账号 60 秒最多 1 封、未知与停用统一响应、保留 MFA、仅撤销重置前的目标账号旧会话并验证未到期 OA 原会话拒绝。新会话和另一账号不得受影响。 仅适用于一次性合成 realm 的 Keycloak 原生「忘记密码」；不接 OA 自制密码接口，不接企业邮件、真实账号或生产 realm。[管理员辅助恢复](03a-pm01-native-lifecycle-result.md)是另一条链路。对应冻结 [IAM‑01 / QA‑IAM‑01](../baseline/OA-DD-BL-V1.0/DEL-14.md#L48)，不新增 QA 编号。
+**恢复试验参数已确认。** [合成恢复策略记录](../../qa/fixtures/stage03a_pm01_recovery_policy.json)固定链接 300 秒、每账号 60 秒最多 1 封、未知与停用统一响应、保留 MFA、仅撤销重置前的目标账号旧会话并验证未到期 OA 原会话拒绝。新会话和另一账号不得受影响。 仅适用于一次性合成 realm 的 Keycloak 原生「忘记密码」；不接 OA 自制密码接口，不接企业邮件、真实账号或生产 realm。[管理员辅助恢复](03a-pm01-native-lifecycle-result.md)是另一条链路。对应冻结 [IAM‑01 / QA‑IAM‑01](../baseline/OA-DD-BL-V1.0/DEL-14.md#L48)，不新增 QA 编号。
+
+## Cloud 合成续测
+
+在已验证的回环隔离中，Keycloak 26.8.4 的受信发信和两个证书拒绝对照通过。原生 60 秒发信窗口已按并发、邮箱别名、窗口内重试与到期后投递取证。独立试验 realm 的原生改密还验证了目标旧 IdP 会话失效、替换会话和其他账号保留、原 MFA 保留及已使用链接拒绝。见 [复跑文档](../../evidence/stage03a-cloud/reproduction/PM-01-recovery/README.md)。OA 旧 Cookie 到期前失效、真实 Chrome 页面和整项 QA 仍需分别验证。
 
 ## 开跑前一次确认
 

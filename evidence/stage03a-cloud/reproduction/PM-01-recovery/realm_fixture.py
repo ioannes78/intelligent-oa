@@ -30,3 +30,37 @@ def mail_only_realm(smtp_port, sender, recipient, username):
                    'email': recipient, 'emailVerified': True, 'enabled': True,
                    'credentials': [{'type': 'password', 'value': token_urlsafe(32), 'temporary': False}]}],
     }
+
+
+def recovery_policy_realm(smtp_port, sender, recipient, username):
+    """Use native email cooldown and password reset in the disposable policy realm."""
+    realm = mail_only_realm(smtp_port, sender, recipient, username)
+    flow = 'pm01-synthetic-password-recovery'
+    cooldown = 'pm01-reset-mail-cooldown-60'
+    executions = [
+        {'authenticator': provider, 'authenticatorFlow': False, 'requirement': 'REQUIRED',
+         'priority': index * 10, 'userSetupAllowed': False}
+        for index, provider in enumerate(('reset-credentials-choose-user', 'reset-credential-email',
+                                          'reset-password'), start=1)
+    ]
+    executions[1]['authenticatorConfig'] = cooldown
+    realm.update(
+        loginWithEmailAllowed=True,
+        duplicateEmailsAllowed=False,
+        resetCredentialsFlow=flow,
+        authenticatorConfig=[{'alias': cooldown, 'config': {'emailResendCooldownSeconds': '60'}}],
+        authenticationFlows=[{'alias': flow, 'providerId': 'basic-flow', 'topLevel': True,
+                              'builtIn': False, 'authenticationExecutions': executions}],
+    )
+    return realm
+
+
+def scoped_recovery_realm(smtp_port, sender, recipient, username):
+    """Enable the optional synthetic-only provider in this disposable realm."""
+    realm = recovery_policy_realm(smtp_port, sender, recipient, username)
+    realm['authenticationFlows'][0]['authenticationExecutions'][-1]['authenticator'] = 'pm01-synthetic-reset-password'
+    realm['requiredActions'] = [{
+        'alias': 'pm01-synthetic-password-update', 'providerId': 'pm01-synthetic-password-update',
+        'name': 'PM-01 synthetic recovery password update', 'enabled': True, 'defaultAction': False, 'priority': 30,
+    }]
+    return realm

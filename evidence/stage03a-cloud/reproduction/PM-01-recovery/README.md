@@ -1,6 +1,6 @@
 # PM‑01 自助恢复｜邮件捕获组件
 
-状态：**组件、恢复首段及撤销范围离线验证 30/30；Keycloak 发信、目标网络边界、Chrome 自助恢复均 `NOT-RUN`。** 没有可直接启动的 CLI。离线测试用 AF_UNIX socket pair 执行 STARTTLS，其余模拟接线不创建 TCP 监听、不启动服务栈、不接邮箱。首轮切换专用 realm 后，错误 realm 的测试仍替换旧名称，导致 1 项失败；修正测试输入后 22/22。
+首次离线验证覆盖组件、恢复首段和撤销范围。当前续测结果见下文。 没有可直接启动的 CLI。离线测试用 AF_UNIX socket pair 执行 STARTTLS，其余模拟接线不创建 TCP 监听、不启动服务栈、不接邮箱。首轮切换专用 realm 后，错误 realm 的测试仍替换旧名称，导致 1 项失败；修正测试输入后 22/22。
 
 - [捕获组件](capture.py)：构造器仅绑定 `127.0.0.1` 上非默认端口，拒绝未经 TLS 的邮件、非预设发件人／收件人和多收件人；有界内存、每受测邮箱 60 秒最多收一封、按单连接限时。捕获后的邮件仅同进程读取，无管理接口、转发、落盘和消息日志。关闭会丢弃内存引用；不宣称运行时内存覆写。
 - [链接校验](recovery_link.py)：只取指定 `127.0.0.1` HTTPS issuer、realm、客户端的一条不含重复或额外查询字段的恢复链接；无查网或终端输出。Keycloak 的实际消息格式仍须由受控发信验证。
@@ -16,3 +16,9 @@
 ```sh
 python3 -B -m unittest discover -s evidence/stage03a-cloud/reproduction/PM-01-recovery -p 'test_*.py'
 ```
+
+## 原生限频与恢复策略续测
+
+[限频探针](cooldown_slice.py) 与 [60 秒 realm 配置](realm_fixture.py) 已在单节点 Keycloak 26.8.4 的合成隔离实例联测。未知和停用账号返回相同的通用成功提示且未连接 SMTP；同一账号用户名和邮箱别名并发只发一封。超过默认 30 秒且仍在 60 秒窗口内的请求无 SMTP 连接，窗口结束后恢复一次投递，两封实际邮件均通过链接结构校验，捕获器拒收次数为零。
+
+[定向撤销候选](../../../../qa/integration/keycloak-recovery/README.md) 只用于可丢弃的独立 realm。[原生恢复探针](reset_slice.py) 已在合成 Keycloak 实测：旧密码被拒，改密后的新登录仍要求 OTP；未到期的目标旧 IdP 会话返回 401，新会话和另一个账号仍返回 200；已使用链接未再显示改密表单。Chrome 恢复页面、OA 旧 Cookie 拒绝和人工 IdP 定向撤销分别取证。
