@@ -8,6 +8,7 @@ from urllib.parse import parse_qsl, urlsplit
 from capture import MAX_MESSAGE
 
 TEXT_URL = re.compile(r'https?://[^\s<>"\']+', re.I)
+EXECUTION_UUID = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 REALM = re.compile(r'/realms/[A-Za-z0-9][A-Za-z0-9._-]{0,127}')
 
 
@@ -63,8 +64,9 @@ def recover_url(message, issuer, client_id='oa-pm01-human'):
                     raise ValueError
                 query = parse_qsl(candidate.query, keep_blank_values=True, strict_parsing=True, max_num_fields=5)
                 fields = dict(query)
-                if (len(query) != len(fields) or set(fields) - {'key', 'client_id', 'tab_id', 'client_data'}
-                        or not all(fields.values()) or fields.get('client_id') != client_id or 'key' not in fields):
+                if (len(query) != len(fields) or set(fields) - {'key', 'client_id', 'tab_id', 'client_data', 'execution'}
+                        or not all(fields.values()) or fields.get('client_id') != client_id or 'key' not in fields
+                        or ('execution' in fields and not EXECUTION_UUID.fullmatch(fields['execution']))):
                     raise ValueError
                 found.add(url)
         if len(found) != 1:

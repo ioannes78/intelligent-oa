@@ -21,6 +21,16 @@ class RecoveryLinkTest(unittest.TestCase):
     def test_multipart_deduplicates_single_link(self):
         self.assertEqual(recover_url(message(LINK, html=True), ISSUER), LINK)
 
+    def test_accepts_keycloak_execution_uuid_in_the_fixed_realm(self):
+        link = LINK + '&client_data=synthetic&execution=123e4567-e89b-12d3-a456-426614174000'
+        self.assertEqual(recover_url(message(link, html=True), ISSUER), link)
+
+    def test_rejects_invalid_or_repeated_execution(self):
+        for execution in ('', 'https%3A%2F%2Fexternal.invalid', 'not-a-uuid',
+                          '123e4567-e89b-12d3-a456-426614174000&execution=123e4567-e89b-12d3-a456-426614174000'):
+            with self.assertRaises(ValueError):
+                recover_url(message(LINK + '&execution=' + execution), ISSUER)
+
     def test_rejects_non_fixture_link(self):
         for bad in [LINK.replace('https:', 'http:'), LINK.replace('127.0.0.1', 'localhost'),
                     LINK.replace('pm01-synthetic', 'foreign'), LINK.replace('oa-pm01-human', 'foreign-client'),
