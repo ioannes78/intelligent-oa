@@ -126,6 +126,30 @@ final class Pm01BrowserRuntimeTest {
         }
     }
 
+    @Test void stepUpIsOffByDefaultAndRequiresMfaTrustedAcrAndSeparateCookieHosts() throws Exception {
+        var pm01 = signed(LOOPBACK_ISSUER);
+        var toggle = "oa.pm01.web.step-up.enabled";
+        var acr = "oa.pm01.web.step-up.acr";
+        for (var changes : java.util.List.of(Map.of(), Map.of("oa.pm01.web.origin", LOOPBACK_ORIGIN),
+                Map.of(acr, "unknown"), Map.of(PROFILE_MFA + "enabled", "false"),
+                Map.of("server.tomcat.accesslog.enabled", "true"))) {
+            var settings = profileMfaEnv().withProperty("oa.pm01.web.enabled", "true")
+                    .withProperty("oa.pm01.web.origin", "https://localhost:8443")
+                    .withProperty(toggle, "true").withProperty(acr, "synthetic-strong");
+            for (var change : changes.entrySet()) settings.withProperty((String) change.getKey(), (String) change.getValue());
+            try (var context = browserContext(settings, pm01)) {
+                if (changes.isEmpty()) {
+                    context.refresh();
+                    var filter = context.getBean("pm01BrowserLoginFilter", org.springframework.boot.web.servlet.FilterRegistrationBean.class);
+                    assertTrue(filter.getUrlPatterns().contains(Pm01SpringOidcLogin.STEP_UP));
+                } else {
+                    var failure = assertThrows(BeansException.class, context::refresh);
+                    assertEquals("Invalid PM-01 browser step-up setup", failure.getMostSpecificCause().getMessage());
+                }
+            }
+        }
+    }
+
     private static AnnotationConfigApplicationContext browserContext(MockEnvironment setup, Pm01Configuration.Settings pm01) {
         var context = new AnnotationConfigApplicationContext();
         context.getEnvironment().getPropertySources().addFirst(setup.getPropertySources().get("mockProperties"));

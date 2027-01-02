@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Check sanitized PM-01 self-service recovery reports offline, for human review only.
+"""Check sanitized PM-01 self-service recovery inputs and evidence offline.
 
-Use --preview for a blank report. For an attempted run, use EXECUTED, select the
-approved session policy, enter lowercase SHA-256 digests of the private approval,
-source snapshot and private evidence, and record only the observations in the
-fixed inventory. Null observations mean unobserved or policy-inapplicable.
-Never submit raw evidence. This tool does not verify provenance or approval.
+Use --inputs-preview for a blank pre-run index and --inputs to check a filled
+index for human review. Use --preview for a blank post-run report. For an
+attempted run, use EXECUTED, the approved session policy, lowercase SHA-256
+record digests and the fixed observation inventory. Null observations mean
+unobserved or policy-inapplicable. Never submit raw records or evidence.
 """
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -21,6 +22,15 @@ MAX_INT = 2**31 - 1
 SHA256 = re.compile(r'[0-9a-f]{64}')
 DIGESTS = ('approval_sha256', 'source_sha256', 'evidence_sha256')
 
+# These index private records, not assertions that approvals or checks exist.
+INPUT_RECORDS = (
+    'capture_scope_record_sha256',
+    'independent_network_boundary_review_sha256',
+    'recovery_policy_record_sha256',
+    'audit_and_cleanup_plan_sha256',
+)
+INPUT_LIMITS = ('link_lifetime_seconds', 'per_account_window_seconds', 'max_messages_per_account_per_window')
+
 # Values below are the expected observations, not defaults in the report template.
 COMMON = {
     'isolated_synthetic_realm': True,
@@ -29,6 +39,8 @@ COMMON = {
     'capture_synthetic_recipients_only': True,
     'capture_no_delivery_forwarding_or_web_ui': True,
     'trusted_tls_to_capture': True,
+    'untrusted_smtp_ca_rejected': True,
+    'wrong_smtp_certificate_name_rejected': True,
     'other_egress_blocked': True,
     'host_and_existing_egress_controls_unchanged': True,
     'fixed_https_realm_issuer_and_callback': True,
@@ -38,7 +50,10 @@ COMMON = {
     'unknown_usable_links': 0,
     'disabled_usable_links': 0,
     'same_public_response': True,
-    'request_window_seconds': range(1, MAX_INT + 1),
+    'effective_link_lifetime_seconds': 300,
+    'request_window_seconds': 60,
+    'target_smtp_mail_commands_in_window': 1,
+    'capture_limit_rejections_in_window': 0,
     'repeat_limit_enforced': True,
     'valid_link_changed_credentials': True,
     'old_password_rejected': True,
@@ -48,7 +63,6 @@ COMMON = {
     'existing_mfa_still_required_and_usable': True,
     'old_token_active_before_reset': True,
     'same_unexpired_old_token_used': True,
-    'old_token_active_after_reset_before_any_revoke': True,
     'other_account_still_active': True,
     'audit_request_and_update_correlated': True,
     'audit_expected_events_and_scope_only': True,
@@ -70,7 +84,7 @@ OA = {
     'oa_protected_request_denied_after_idp_revoke': True,
 }
 POLICIES = {
-    'DEFAULT-RETAINED': COMMON,
+    'DEFAULT-RETAINED': COMMON | {'old_token_active_after_reset_before_any_revoke': True},
     'EXPLICIT-REVOKE-IDP': COMMON | REVOKE,
     'EXPLICIT-REVOKE-IDP-AND-OA': COMMON | REVOKE | OA,
 }
@@ -79,7 +93,7 @@ POLICIES = {
 def template():
     return {'schema': 1, 'qa': QA, 'scope': SCOPE, 'state': 'NOT-RUN',
             'session_policy': None, **dict.fromkeys(DIGESTS),
-            'observations': dict.fromkeys(COMMON | REVOKE | OA)}
+            'observations': dict.fromkeys(POLICIES['DEFAULT-RETAINED'] | REVOKE | OA)}
 
 
 def require(condition, message):
@@ -123,6 +137,46 @@ def summary(state, *, failed=(), missing=()):
             'limitation': 'Evidence consistency only; not provenance, approval, or product acceptance.'}
 
 
+def inputs_template():
+    return {'schema': 1, 'qa': QA, 'scope': SCOPE, 'kind': 'PRE-RUN-INPUTS',
+            'session_policy': None, **dict.fromkeys(INPUT_RECORDS + INPUT_LIMITS)}
+
+
+def enforce_confirmed_policy(index):
+    policy_file = Path(__file__).resolve().parents[2] / 'qa/fixtures/stage03a_pm01_recovery_policy.json'
+    content = policy_file.read_bytes()
+    approved = json.loads(content)
+    for key in ('session_policy', *INPUT_LIMITS):
+        require(index[key] is None or (type(index[key]) is type(approved[key]) and index[key] == approved[key]),
+                'input does not match the confirmed recovery policy')
+    digest = index['recovery_policy_record_sha256']
+    require(digest is None or digest == hashlib.sha256(content).hexdigest(),
+            'input does not match the confirmed recovery policy')
+
+
+def check_inputs(index, *, confirmed=False):
+    blank = inputs_template()
+    require(exact_keys(index, blank) and type(index['schema']) is int and index['schema'] == 1
+            and all(index[key] == blank[key] for key in ('qa', 'scope', 'kind')), 'invalid input index envelope')
+    policy = index['session_policy']
+    require(policy is None or (isinstance(policy, str) and policy in POLICIES), 'unknown session policy')
+    for key in INPUT_RECORDS:
+        value = index[key]
+        require(value is None or (isinstance(value, str) and SHA256.fullmatch(value)), 'expected SHA-256 or null')
+    for key in INPUT_LIMITS:
+        value = index[key]
+        require(value is None or (type(value) is int and 1 <= value <= MAX_INT), 'expected positive integer or null')
+    if confirmed:
+        enforce_confirmed_policy(index)
+    missing = [key for key in blank if index[key] is None]
+    state = 'NOT-RUN' if index == blank else 'INCOMPLETE' if missing else 'REVIEW-REQUIRED'
+    return {
+        'qa': QA, 'scope': SCOPE, 'kind': blank['kind'], 'review_state': state,
+        'missing_inputs': missing, 'authorizes_execution': False,
+        'limitation': 'Input index only; not approval, isolation verification, or run evidence.',
+    }
+
+
 def check(report):
     blank = template()
     require(exact_keys(report, blank) and type(report['schema']) is int and report['schema'] == 1
@@ -153,7 +207,7 @@ def check(report):
                 matches = value is want
             else:
                 require(type(value) is int and 0 <= value <= MAX_INT, f'invalid observation integer: {name}')
-                matches = value in want if isinstance(want, range) else value == want
+                matches = value == want
             if not matches:
                 failed.append(name)
     state = 'FAIL-REPORTED' if failed else 'INCOMPLETE' if missing else 'REVIEW-REQUIRED'
@@ -166,18 +220,37 @@ class Cli(argparse.ArgumentParser):
 
 
 def main():
-    cli = Cli(description=__doc__.split('\n\n', 1)[0], allow_abbrev=False)
-    cli.add_argument('--preview', action='store_true', help='emit a blank NOT-RUN JSON report')
-    cli.add_argument('report', nargs='?', type=Path, help='sanitized local JSON; omit to report NOT-RUN')
+    cli = Cli(description=__doc__.split('\n\n', 1)[0], allow_abbrev=False, epilog=(
+        'Pre-run private records cover the synthetic capture/TLS scope, independently reviewed target-only '
+        'egress with existing controls intact, recovery owner/subjects/limits/uniform response/MFA/session '
+        'policy, and audit reviewer/redaction/cleanup. Use digests, not record contents. '
+        'No mode authorizes execution or verifies these records.'))
+    mode = cli.add_mutually_exclusive_group()
+    mode.add_argument('--inputs-preview', action='store_true', help='emit a blank pre-run input index')
+    mode.add_argument('--inputs', type=Path, help='check a sanitized pre-run index for human review')
+    mode.add_argument('--preview', action='store_true', help='emit a blank post-run NOT-RUN JSON report')
+    cli.add_argument('report', nargs='?', type=Path, help='sanitized post-run JSON; omit to report NOT-RUN')
+    cli.add_argument('--confirmed-policy', action='store_true', help='bind --inputs to the confirmed synthetic policy and digest')
     args = cli.parse_args()
-    if args.preview and args.report is not None:
-        cli.error('select either preview or one report')
+    if args.confirmed_policy and args.inputs is None:
+        cli.error('confirmed-policy requires inputs')
+    if args.report is not None and (args.preview or args.inputs_preview or args.inputs is not None):
+        cli.error('select exactly one mode')
     try:
-        result = template() if args.preview else check(load(args.report) if args.report is not None else template())
+        if args.inputs_preview:
+            result = inputs_template()
+        elif args.inputs is not None:
+            result = check_inputs(load(args.inputs), confirmed=args.confirmed_policy)
+        else:
+            result = template() if args.preview else check(load(args.report) if args.report is not None else template())
     except (OSError, ValueError):
-        cli.exit(1, 'Evidence input rejected; check the sanitized report envelope, policy, and observations.\n')
+        diagnostic = ('Pre-run input rejected; check the sanitized input index and policy.\n'
+                      if args.inputs is not None else
+                      'Evidence input rejected; check the sanitized report envelope, policy, and observations.\n')
+        cli.exit(1, diagnostic)
     print(json.dumps(result, indent=2))
-    return int(result.get('review_state') in ('FAIL-REPORTED', 'INCOMPLETE'))
+    return int(result.get('review_state') in ('FAIL-REPORTED', 'INCOMPLETE')
+               or (args.inputs is not None and result['review_state'] == 'NOT-RUN'))
 
 
 if __name__ == '__main__':

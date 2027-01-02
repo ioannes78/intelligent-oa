@@ -1,0 +1,14 @@
+{
+  "scope": "SYNTHETIC_ISOLATED_QA_ONLY",
+  "status": "POLICY_CONFIRMED_RUNTIME_NOT_RUN",
+  "qa": "QA-IAM-01",
+  "link_lifetime_seconds": 300,
+  "per_account_window_seconds": 60,
+  "max_messages_per_account_per_window": 1,
+  "unknown_and_disabled_public_response": "SAME",
+  "preserve_mfa": true,
+  "session_policy": "EXPLICIT-REVOKE-IDP-AND-OA",
+  "revoke_scope": "ONLY_SESSIONS_EXISTING_BEFORE_RESET_OF_TARGET_ACCOUNT",
+  "preserve_target_replacement_and_other_accounts": true,
+  "mail_capture_execution_authorized": false
+}

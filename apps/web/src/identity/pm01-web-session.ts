@@ -29,6 +29,7 @@ export interface Pm01WebSessionClient {
   /** Use the binding retained for the session being ended; a failed or interrupted request is not confirmation. */
   logout(binding: Pm01WebSessionBinding, options?: { readonly signal?: AbortSignal }): Promise<Pm01WebSessionLogoutResult>
   readOrganizations(sessionMarker: string, cursor: string | null, options?: { readonly signal?: AbortSignal }): Promise<DirectoryResult>
+  beginStepUp(binding: Pm01WebSessionBinding, issuer: string, signal: AbortSignal): Promise<string | undefined>
 }
 
 const metadataPath = '/oidc/pm01/session'
@@ -57,6 +58,35 @@ export function createPm01WebSessionClient(fetcher: typeof fetch = browserFetch)
     },
     readOrganizations(sessionMarker, cursor, options) {
       return request(fetcher, { kind: 'directory', sessionMarker, cursor }, options?.signal)
+    },
+    async beginStepUp(candidate, issuer, callerSignal) {
+      let response: Response | undefined
+      try {
+        const binding = parseBinding(candidate.sessionMarker, candidate.csrfToken)
+        const origin = globalThis.location?.origin
+        const base = origin ? new URL(origin) : undefined
+        const provider = new URL(issuer)
+        if (!binding || !base || base.protocol !== 'https:' || base.origin !== origin
+          || provider.protocol !== 'https:' || provider.hostname === base.hostname
+          || !['localhost', '127.0.0.1'].includes(provider.hostname) || !['localhost', '127.0.0.1'].includes(base.hostname)
+          || provider.href !== issuer || !/^\/realms\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(provider.pathname)
+          || provider.username || provider.password || provider.search || provider.hash || callerSignal.aborted) return
+        const url = new URL('/oidc/pm01/step-up', base).href
+        const signal = AbortSignal.any([callerSignal, AbortSignal.timeout(10_000)])
+        response = await fetcher(url, {
+          method: 'POST', headers: { 'X-OA-Web-Session': binding.sessionMarker, 'X-CSRF-TOKEN': binding.csrfToken },
+          signal, mode: 'same-origin', credentials: 'same-origin', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
+        })
+        if (signal.aborted || !expectedResponse(response, url) || response.status !== 204 || response.body !== null) return
+        const value = response.headers.get('X-OA-Step-Up-Location')
+        if (!value || value.length > 4096 || !value.startsWith(`${issuer}/protocol/openid-connect/auth?`)) return
+        const target = new URL(value)
+        if (target.href === value && target.origin === provider.origin && !target.hash
+          && target.pathname === `${provider.pathname}/protocol/openid-connect/auth`
+          && target.searchParams.get('redirect_uri') === `${origin}/oidc/pm01/callback`) return target.href
+      } catch { /* Do not follow unexpected responses or disclose authorization request details. */ }
+      finally { if (response?.body && !response.bodyUsed) void response.body.cancel().catch(() => {}) }
+      return undefined
     },
   }
 }
@@ -113,7 +143,7 @@ async function request(fetcher: typeof fetch, operation: MetadataOperation | Log
     }
     if (response.status !== 200 || !matches(response.headers.get('content-type'), jsonTypePattern)) return failure('unavailable')
     if (operation.kind === 'directory') {
-      const data = parseDirectory(await readJson(response, signal, directoryByteLimit, JSON.parse))
+      const data = parseDirectory(await readJson(response, signal, directoryByteLimit, text => strictJson(text, 'directory')))
       return !signal.aborted && data ? { ok: true, data } : failure('unavailable')
     }
     const data = parseMetadata(await readJson(response, signal))
@@ -222,21 +252,19 @@ async function readBounded(body: ReadableStream<Uint8Array>, signal: AbortSignal
   }
 }
 
-function strictJson(text: string): unknown {
-  // Precheck constraints JSON.parse loses: duplicate decoded keys and canonical integer expiry.
-  // Only two object levels and no arrays are needed for the exact envelope.
-  const members: Set<string>[] = []
+function strictJson(text: string, shape: 'metadata' | 'directory' = 'metadata'): unknown {
+  // JSON.parse alone silently keeps the last value for a duplicate member.
+  const maxDepth = shape === 'directory' ? 3 : 2
+  const members: (Set<string> | null)[] = []
   const colon = /[ \t\r\n]*:/y
   const positiveInteger = /[ \t\r\n]*[1-9][0-9]{0,15}(?=[ \t\r\n]*[,}])/y
   for (let i = 0; i < text.length; i++) {
     const ch = text[i]
-    if (ch === '{') {
-      if (members.length >= 2) return
-      members.push(new Set())
-    } else if (ch === '}') {
+    if (ch === '{' || ch === '[') {
+      if (members.length >= maxDepth || (ch === '[' && shape === 'metadata')) return
+      members.push(ch === '{' ? new Set() : null)
+    } else if (ch === '}' || ch === ']') {
       members.pop()
-    } else if (ch === '[') {
-      return
     } else if (ch === '"') {
       const start = i++
       while (i < text.length && text[i] !== '"') i += text[i] === '\\' ? 2 : 1
@@ -247,7 +275,7 @@ function strictJson(text: string): unknown {
       const key: string = JSON.parse(text.slice(start, i + 1))
       if (!object || object.has(key)) return
       object.add(key)
-      if (key === 'expiresAtMs') {
+      if (shape === 'metadata' && key === 'expiresAtMs') {
         positiveInteger.lastIndex = colon.lastIndex
         if (!positiveInteger.test(text)) return
       }

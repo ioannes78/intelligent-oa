@@ -15,6 +15,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 JDK = 'amazon-corretto-21.0.13.1.2-linux-x64'
 MAVEN = 'apache-maven-3.10.3'
+REQUIRED_WEB_TESTS = {'pm01.test.mjs', 'pm01-session.test.mjs', 'pm01-page.test.mjs',
+                      'pm01-web-session.test.mjs'}
 
 
 def source_path(path, directory=True):
@@ -85,6 +87,9 @@ def build(java_home, mvn, m2, cache, run):
         shutil.copyfile(source_path(ROOT / 'apps/web' / name, directory=False), web_source / name)
     for name in ('src', 'public', 'tests'):
         copy_tree(source_path(ROOT / 'apps/web' / name), web_source / name)
+    web_tests = {path.name for path in (web_source / 'tests').glob('*.test.mjs') if path.is_file()}
+    if not REQUIRED_WEB_TESTS <= web_tests:
+        raise ValueError('required Web test suite missing')
     for name in ('npm-user.conf', 'npm-global.conf'):
         (run / name).touch(mode=0o600)
     settings = run / 'maven-settings.xml'
@@ -95,6 +100,7 @@ def build(java_home, mvn, m2, cache, run):
         'PATH': os.pathsep.join((str(java_home / 'bin'), str(mvn.parent), os.environ.get('PATH', os.defpath))),
         'HOME': str(run / 'home'), 'JAVA_HOME': str(java_home), 'TMPDIR': str(run / 'tmp'),
         'LANG': 'C.UTF-8', 'CI': 'true', 'MAVEN_SKIP_RC': 'true',
+        'RAYON_NUM_THREADS': '2', 'UV_THREADPOOL_SIZE': '2',
         'npm_config_userconfig': str(run / 'npm-user.conf'),
         'npm_config_globalconfig': str(run / 'npm-global.conf'),
         'npm_config_cache': str(run / 'npm-cache'), 'npm_config_offline': 'true',
@@ -105,8 +111,8 @@ def build(java_home, mvn, m2, cache, run):
           'package'], java_source, env, run / 'maven.log')
     call(['npm', 'ci', '--offline', '--ignore-scripts', '--no-audit', '--no-fund'], web_source, env, run / 'npm.log')
     call(['npm', 'run', 'build'], web_source, env, run / 'npm.log')
-    call(['node', '--test', 'tests/pm01.test.mjs', 'tests/pm01-session.test.mjs', 'tests/pm01-page.test.mjs',
-          'tests/pm01-web-session.test.mjs'], web_source, env, run / 'web-tests.log')
+    call(['node', '--test', *(f'tests/{name}' for name in sorted(web_tests))],
+         web_source, env, run / 'web-tests.log')
 
 
 def main(argv=None):

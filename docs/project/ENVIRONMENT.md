@@ -40,7 +40,7 @@ python3 -B scripts/dev/stage03a-offline-build.py --check-only \
   --run-dir "$PRIVATE/build-run-new"
 ```
 
-[本地实施记录](../stage03/03a-local-implementation.md) 汇总历次构建；Java/Vue 复核在私有目录中使用现有缓存，过程禁止创建 IPv4/IPv6 套接字。3 项 JDBC 真库测试在常规禁网构建默认跳过，在[单独回环批次](../stage03/03a-jdbc-verification-result.md)全部通过。目录与授权的正式运行角色、Keycloak 回调和浏览器、真实 Worker 与 Python 业务环境、OCI 未实测；现有[验收矩阵](../stage03/03a-qa-evidence.md) 不记录产品通过。
+[本地实施记录](../stage03/03a-local-implementation.md)汇总历次构建；Java/Vue 复核在私有目录中使用现有缓存，执行批次另以进程级限制禁止创建 IPv4/IPv6 套接字。离线构建器使用固定的小线程池，并执行私有副本中的全部顶层 `*.test.mjs`，缺必测套件则失败；见[回归记录](../stage03/03a-business-offline-regression.md)。3 项 JDBC 真库测试在常规禁网构建默认跳过，在[单独回环批次](../stage03/03a-jdbc-verification-result.md)全部通过。目录与授权的正式运行角色、Keycloak 回调和浏览器、真实 Worker 与 Python 业务环境、OCI 未实测；现有[验收矩阵](../stage03/03a-qa-evidence.md) 不记录产品通过。
 
 历史批次曾获准在当前工作区还原并启动原签核的 PostgreSQL、Keycloak、OA，仅限回环、合成数据和限时联调；当前持续开发不启动服务。原签核的 PostgreSQL 17.12 Debian 13 制品需 glibc ≥ 2.38 及相应 LDAP/ICU 运行库；当前 Debian 12 宿主的 glibc 2.36 无法加载该制品，服务未起。不替换系统库、不用 H2 验证 PostgreSQL 语义。
 

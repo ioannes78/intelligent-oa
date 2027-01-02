@@ -1,0 +1,59 @@
+{
+  "fixture_id": "SYN-PM04-ORG-READ-01",
+  "scope": "SYNTHETIC_ISOLATED_QA_ONLY",
+  "clock": "2030-01-01T12:00:00Z",
+  "organization_master": {
+    "source": "SYN-ORG-MASTER-01",
+    "maintainer": "SYN-DATA-OWNER-01",
+    "revision": 1,
+    "pilot_company": "SYN-COMPANY-A",
+    "rows": [
+      {"tenant": "SYN-TENANT-A", "company": "SYN-COMPANY-A", "kind": "COMPANY", "id": "SYN-COMPANY-A", "name": "合成公司 A"},
+      {"tenant": "SYN-TENANT-A", "company": "SYN-COMPANY-A", "kind": "DEPARTMENT", "id": "SYN-DEPT-A1", "name": "合成部门 A1"},
+      {"tenant": "SYN-TENANT-A", "company": "SYN-COMPANY-A", "kind": "DEPARTMENT", "id": "SYN-DEPT-A2", "name": "合成部门 A2"},
+      {"tenant": "SYN-TENANT-A", "company": "SYN-COMPANY-B", "kind": "DEPARTMENT", "id": "SYN-DEPT-B1", "name": "合成姐妹公司部门 B1"},
+      {"tenant": "SYN-TENANT-B", "company": "SYN-COMPANY-C", "kind": "DEPARTMENT", "id": "SYN-DEPT-A1", "name": "合成异租户同 ID 部门"}
+    ]
+  },
+  "authorization": {
+    "source": "SYN-GOVERNANCE-01",
+    "release": "SYN-RELEASE-01",
+    "approval": "SYN-APPROVAL-01",
+    "approver": "SYN-APPROVER-01",
+    "beneficiary": "SYN-READER-01",
+    "appointment": "SYN-APPOINTMENT-A",
+    "executor": "SYN-CONFIG-EXECUTOR-01",
+    "action": "org.read",
+    "tenant": "SYN-TENANT-A",
+    "company": "SYN-COMPANY-A",
+    "projection": ["kind", "id", "name"],
+    "valid_from": "2030-01-01T11:00:00Z",
+    "valid_to_exclusive": "2030-01-01T13:00:00Z",
+    "explicit_deny_complete": true,
+    "explicit_deny_initial": [],
+    "account_epoch": 1,
+    "tenant_epoch": 1,
+    "revocation": {"source": "SYN-REVOCATION-01", "status": "REVOKED", "at": "2030-01-01T12:05:00Z", "revision": 2, "account_epoch": 2, "tenant_epoch": 2}
+  },
+  "qa_database_role": {
+    "login_role": "pm04_reader",
+    "execution_role": "pm04_executor",
+    "schema_usage": "pm04_fixture",
+    "only_application_routine": "pm04_fixture.read_orgs(text,text,uuid,integer,text)",
+    "owner": false,
+    "superuser": false,
+    "bypass_rls": false,
+    "base_table_access": false,
+    "business_write": false,
+    "can_assume_execution_role": false
+  },
+  "expected_cases": [
+    {"case": "own_company_paging", "status": 200, "page_size": 2, "visible_ids_across_pages": ["SYN-COMPANY-A", "SYN-DEPT-A1", "SYN-DEPT-A2"]},
+    {"case": "sister_company_request_without_grant", "status": 403, "visible_ids": []},
+    {"case": "other_tenant_reused_id", "status": 403, "visible_ids": []},
+    {"case": "deny_after_first_page", "status": 403, "visible_ids": []},
+    {"case": "grant_expired_at_exclusive_end", "status": 403, "visible_ids": []},
+    {"case": "revoked_grant_old_cursor", "status": 403, "visible_ids": []},
+    {"case": "direct_base_table_read_or_write_or_role_switch", "database_expectation": "DENIED"}
+  ]
+}

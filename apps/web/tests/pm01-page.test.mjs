@@ -38,7 +38,7 @@ const denied = () => json({ ...ids, error: { code: 'AUTH_REQUIRED', safeMessage:
 const unavailable = () => json({ ...ids, error: { code: 'DEPENDENCY_UNAVAILABLE', safeMessage: '所需服务暂不可用。', retryable: true } }, 503)
 const logoutAck = () => new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } })
 
-function fixture(t, { enabled = true, pageOrigin = origin, directoryEnabled = false } = {}) {
+function fixture(t, { enabled = true, pageOrigin = origin, directoryEnabled = false, stepUpIssuer } = {}) {
   const states = [], requests = [], navigations = [], directoryStates = []
   globalThis.location = { origin: pageOrigin, href: `${pageOrigin}/?next=https://example.invalid#x`,
     assign: value => navigations.push(value) }
@@ -47,7 +47,7 @@ function fixture(t, { enabled = true, pageOrigin = origin, directoryEnabled = fa
     requests.push({ url, init, resolve, reject })
   }))
   const page = createPm01PageSession(enabled, state => states.push(state),
-    directoryEnabled ? { notify: state => directoryStates.push(state) } : undefined)
+    directoryEnabled ? { notify: state => directoryStates.push(state) } : undefined, stepUpIssuer)
   t.after(() => page.deactivate())
   const paths = () => requests.map(request => `${request.init.method} ${new URL(request.url, origin).pathname}`)
   async function startProfile() {
@@ -64,6 +64,66 @@ function fixture(t, { enabled = true, pageOrigin = origin, directoryEnabled = fa
   }
   return { page, states, requests, navigations, paths, startProfile, start, directoryStates }
 }
+
+const stepUpOrigin = 'https://localhost:8443'
+const stepUpIssuer = 'https://127.0.0.1:9443/realms/synthetic'
+const stepUpUrl = `${stepUpIssuer}/protocol/openid-connect/auth?redirect_uri=${encodeURIComponent(`${stepUpOrigin}/oidc/pm01/callback`)}`
+const profileDenied = () => json({ ...ids, error: { code: 'ACCESS_DENIED', safeMessage: '无权执行此操作。', retryable: false } }, 403)
+const stepUpAck = value => new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store', 'X-OA-Step-Up-Location': value } })
+
+for (const [label, target] of [['uses a single protected start then explicit navigation', stepUpUrl],
+  ['does not navigate to an unexpected issuer', stepUpUrl.replace('127.0.0.1', 'example.invalid')],
+  ['does not navigate to an unexpected callback', stepUpUrl.replace('localhost', 'example.invalid')]]) {
+  test(`PM-01 step-up ${label}`, async t => {
+    const f = fixture(t, { pageOrigin: stepUpOrigin, stepUpIssuer })
+    const { starting, reading } = await f.startProfile()
+    assert.equal(f.page.canStepUp(), false)
+    reading.resolve(profileDenied())
+    await starting
+    assert.equal(f.page.canStepUp(), true)
+    const escalating = f.page.beginStepUp()
+    assert.equal(f.page.state.kind, 'step-up-pending')
+    await f.page.beginStepUp()
+    assert.equal(f.requests.length, 3)
+    const write = f.requests.at(-1)
+    assert.equal(write.url, `${stepUpOrigin}/oidc/pm01/step-up`)
+    assert.equal(write.init.method, 'POST')
+    assert.equal(write.init.headers['X-OA-Web-Session'], marker)
+    assert.equal(write.init.headers['X-CSRF-TOKEN'], csrf)
+    assert.equal(write.init.redirect, 'error')
+    assert.equal(write.init.mode, 'same-origin')
+    assert.equal(write.init.referrerPolicy, 'no-referrer')
+    assert.equal(write.init.body, undefined)
+    write.resolve(stepUpAck(target))
+    await escalating
+    assert.deepEqual(f.navigations, target === stepUpUrl ? [stepUpUrl] : [])
+    assert.equal(f.page.state.kind, target === stepUpUrl ? 'step-up-pending' : 'error')
+  })
+}
+
+test('PM-01 step-up is off without configuration', async t => {
+  const off = fixture(t)
+  const { starting, reading } = await off.startProfile()
+  reading.resolve(profileDenied())
+  await starting
+  assert.equal(off.page.canStepUp(), false)
+  await off.page.beginStepUp()
+  assert.equal(off.requests.length, 2)
+})
+
+test('PM-01 page removal aborts a pending step-up and suppresses navigation', async t => {
+  const f = fixture(t, { pageOrigin: stepUpOrigin, stepUpIssuer })
+  const { starting, reading } = await f.startProfile()
+  reading.resolve(profileDenied())
+  await starting
+  const escalating = f.page.beginStepUp()
+  const write = f.requests.at(-1)
+  f.page.deactivate()
+  assert.equal(write.init.signal.aborted, true)
+  write.resolve(stepUpAck(stepUpUrl))
+  await escalating
+  assert.deepEqual(f.navigations, [])
+})
 
 const firstCursor = 'a'.repeat(32)
 const organizationRows = Array.from({ length: 20 }, (_, i) => ({
@@ -131,6 +191,110 @@ test('directory 403 and unsafe payloads stay local, and refresh drops late resul
   f.requests.at(-1).resolve(ok({ ...profile, context: appointment, rowVersion: 1 }))
   await Promise.all([read, refreshing])
   assert.equal(f.directoryStates.at(-1).kind, 'idle')
+})
+
+test('PM-04 directory rejects ambiguous JSON at envelope, cursor and row boundaries', async t => {
+  const f = fixture(t, { directoryEnabled: true })
+  await f.start({ ...profile, context: appointment, rowVersion: 1 })
+  const row = { ...organizationRows[0], name: '部门 {括号}、[方括号]、“引号”与 \\"name\\":' }
+  const envelope = JSON.stringify({ ...ids, data: [row], meta: { cursor: null } })
+  const check = async (body, expected) => {
+    const reading = f.page.readOrganizations()
+    f.requests.at(-1).resolve(new Response(body, { headers: {
+      'content-type': 'application/json', 'cache-control': 'no-store',
+    } }))
+    await reading
+    assert.deepEqual(f.directoryStates.at(-1), expected)
+    assert.equal(f.page.state.kind, 'ready')
+  }
+  await check(envelope, { kind: 'ready', items: [row], cursor: null })
+  for (const body of [
+    envelope.replace('"data":[', '"data":[],"data":['),
+    envelope.replace('"cursor":null', '"cursor":null,"cursor":null'),
+    envelope.replace('"name":', String.raw`"na\u006de":"另一名称","name":`),
+  ]) {
+    await check(body, { kind: 'unavailable' })
+  }
+})
+
+async function pendingContinuation(f) {
+  const reading = f.page.readOrganizations()
+  f.requests.at(-1).resolve(organizationPage(organizationRows, firstCursor))
+  await reading
+  assert.deepEqual(f.directoryStates.at(-1), { kind: 'ready', items: organizationRows, cursor: firstCursor })
+  const paging = f.page.readOrganizations(true)
+  const old = f.requests.at(-1)
+  assert.equal(old.url, `${origin}/oidc/pm01/orgs?cursor=${firstCursor}`)
+  return { paging, old }
+}
+
+test('PM-04 cancels the old continuation on appointment switch and leaves the new directory read intact', async t => {
+  const f = fixture(t, { directoryEnabled: true })
+  const target = {
+    ...appointment,
+    appointmentId: '22222222-0000-4000-8000-00000000000a',
+    companyId: '22222222-0000-4000-8000-00000000000b', companyName: '另一合成公司',
+    departmentId: '22222222-0000-4000-8000-00000000000c', departmentName: '另一合成部门',
+  }
+  const appointments = [appointment, target]
+  await f.start({ appointments, context: appointment, rowVersion: 1 })
+  const { paging, old } = await pendingContinuation(f)
+  const count = f.requests.length
+  await f.page.readOrganizations(true)
+  assert.equal(f.requests.length, count, 'rapid Next clicks must not duplicate a continuation')
+
+  const switching = f.page.select(target.appointmentId)
+  assert.equal(f.page.state.kind, 'switching')
+  assert.equal(old.init.signal.aborted, true)
+  assert.equal(f.directoryStates.at(-1).kind, 'idle')
+  f.requests.at(-1).resolve(ok({ context: target, rowVersion: 2 }))
+  await new Promise(setImmediate)
+  const verification = f.requests.at(-1)
+  assert.equal(verification.url, '/oidc/pm01/me')
+  await f.page.readOrganizations()
+  assert.equal(f.requests.at(-1), verification, 'a switch receipt is not a confirmed context')
+  verification.resolve(ok({ appointments, context: target, rowVersion: 2 }))
+  await switching
+  assert.deepEqual(f.page.state.profile.context, target)
+  await f.page.readOrganizations(true)
+  assert.equal(f.requests.at(-1), verification, 'the previous cursor must not survive the switch')
+
+  const reading = f.page.readOrganizations()
+  const current = f.requests.at(-1)
+  assert.equal(current.url, `${origin}/oidc/pm01/orgs`)
+  const notifications = f.directoryStates.length
+  // The fetch fixture can deliver a response after abort; it must not replace or clear the new read.
+  old.resolve(organizationPage(organizationRows.slice(0, 1)))
+  await paging
+  assert.equal(f.directoryStates.length, notifications)
+  assert.equal(f.directoryStates.at(-1).kind, 'loading')
+  const items = [{ kind: 'COMPANY', id: target.companyId, name: target.companyName }]
+  current.resolve(organizationPage(items))
+  await reading
+  assert.deepEqual(f.directoryStates.at(-1), { kind: 'ready', items, cursor: null })
+})
+
+test('PM-04 clears a pending continuation immediately on local logout and ignores its late completion', async t => {
+  const f = fixture(t, { directoryEnabled: true })
+  await f.start({ ...profile, context: appointment, rowVersion: 1 })
+  const { paging, old } = await pendingContinuation(f)
+  const loggingOut = f.page.logout()
+  assert.equal(f.page.state.kind, 'logout-pending')
+  assert.equal(old.init.signal.aborted, true)
+  assert.equal(f.directoryStates.at(-1).kind, 'idle')
+  const logout = f.requests.at(-1)
+  logout.resolve(logoutAck())
+  await loggingOut
+
+  const notifications = f.directoryStates.length
+  old.resolve(organizationPage(organizationRows.slice(0, 1)))
+  await paging
+  assert.equal(f.directoryStates.length, notifications)
+  assert.equal(f.directoryStates.at(-1).kind, 'idle')
+  assert.equal(f.page.state.kind, 'logout-confirmed')
+  await f.page.readOrganizations()
+  await f.page.readOrganizations(true)
+  assert.equal(f.requests.at(-1), logout, 'logout must leave neither a readable directory nor a reusable cursor')
 })
 
 function expectRequest(request, { sessionMarker = null, csrfToken = null } = {}) {

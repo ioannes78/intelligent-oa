@@ -62,6 +62,16 @@ import org.springframework.web.client.RestTemplate;
 final class Pm01SpringOidcLogin {
     static final String LOGIN = "/oidc/pm01/login";
     static final String CALLBACK = "/oidc/pm01/callback";
+    static final String STEP_UP = "/oidc/pm01/step-up";
+    private static final String STEP_UP_BINDING = Pm01SpringOidcLogin.class.getName() + ".stepUp";
+
+    record StepUp(Pm01WebSessionHttp http, Pm01ServletWebSessions sessions, String acr) {
+        Pm01WebSessionBoundary.StepUp prepare(HttpServletRequest request) {
+            var proof = http.logoutProof(request, STEP_UP); // Same bodyless cookie-write proof as local logout.
+            return sessions.prepareStepUp(request, proof.marker(), proof.csrf(), acr);
+        }
+    }
+
     private static final OAuth2Error DENIED = new OAuth2Error("invalid_pm01_login");
 
     @FunctionalInterface
@@ -73,9 +83,14 @@ final class Pm01SpringOidcLogin {
 
     /** Call only from explicitly enabled, trusted server configuration; only map REQUEST on LOGIN and CALLBACK. */
     static Filter configure(String issuer, String webOrigin, String humanClientId, CompletedAuthorization attachment) {
+        return configure(issuer, webOrigin, humanClientId, attachment, null);
+    }
+
+    static Filter configure(String issuer, String webOrigin, String humanClientId, CompletedAuthorization attachment,
+                            StepUp stepUp) {
         var configuration = Pm01OidcClientCandidate.fromTrustedConfiguration(issuer, webOrigin,
                 webOrigin + CALLBACK, webOrigin + "/oidc/pm01/signed-out", humanClientId);
-        return scoped(assemble(true, configuration, Clock.systemUTC(), attachment).orElseThrow());
+        return scoped(assembleWithTransport(configuration, Clock.systemUTC(), attachment, boundedTransport(), stepUp));
     }
 
     static Optional<SecurityFilterChain> assemble(boolean enabled, Pm01OidcClientCandidate configuration, Clock clock,
@@ -87,6 +102,11 @@ final class Pm01SpringOidcLogin {
     /** SDK transport seam for local mocks; runtime always uses the bounded JDK client above. */
     static SecurityFilterChain assembleWithTransport(Pm01OidcClientCandidate configuration, Clock clock,
             CompletedAuthorization attachment, ClientHttpRequestFactory transport) {
+        return assembleWithTransport(configuration, clock, attachment, transport, null);
+    }
+
+    static SecurityFilterChain assembleWithTransport(Pm01OidcClientCandidate configuration, Clock clock,
+            CompletedAuthorization attachment, ClientHttpRequestFactory transport, StepUp stepUp) {
         var registration = configuration.registration();
         var details = registration.getProviderDetails();
         var userService = new OidcUserService();
@@ -119,7 +139,7 @@ final class Pm01SpringOidcLogin {
             return decoder;
         });
         // No generic OAuth/authentication fallback and no discovery.
-        return build(configuration, clock, attachment, new ProviderManager(provider));
+        return build(configuration, clock, attachment, new ProviderManager(provider), stepUp);
     }
 
     private static ClientHttpRequestFactory boundedTransport() {
@@ -140,6 +160,11 @@ final class Pm01SpringOidcLogin {
     /** Package-local offline seam: never select the authentication manager using runtime/browser input. */
     static SecurityFilterChain build(Pm01OidcClientCandidate configuration, Clock clock,
                                      CompletedAuthorization attachment, AuthenticationManager manager) {
+        return build(configuration, clock, attachment, manager, null);
+    }
+
+    static SecurityFilterChain build(Pm01OidcClientCandidate configuration, Clock clock,
+                                     CompletedAuthorization attachment, AuthenticationManager manager, StepUp stepUp) {
         Objects.requireNonNull(attachment);
         var registration = configuration.registration();
         var trustedOrigin = URI.create(registration.getRedirectUri());
@@ -148,14 +173,23 @@ final class Pm01SpringOidcLogin {
         var clientResolver = configuration.authorizationRequestResolver();
         var redirect = new OAuth2AuthorizationRequestRedirectFilter(new OAuth2AuthorizationRequestResolver() {
             @Override public OAuth2AuthorizationRequest resolve(HttpServletRequest request) {
-                if (!route(request, LOGIN)) return null;
+                boolean elevate = stepUp != null && stepUpRoute(request);
+                if (!elevate && !route(request, LOGIN)) return null;
                 if (request.getQueryString() != null) throw denied();
+                var binding = elevate ? stepUp.prepare(request) : null;
                 var authorization = clientResolver.resolve(request, registration.getRegistrationId());
                 // Do not permit an SDK request for which nonce validation would be optional on return.
                 if (authorization == null || !(authorization.getAttribute("nonce") instanceof String nonce)
                         || nonce.isBlank() || !(authorization.getAdditionalParameters().get("nonce") instanceof String hash)
                         || hash.isBlank()) throw denied();
-                return authorization;
+                if (binding == null) return authorization;
+                return OAuth2AuthorizationRequest.from(authorization)
+                        .attributes(values -> values.put(STEP_UP_BINDING, binding))
+                        .additionalParameters(values -> {
+                            values.put("acr_values", stepUp.acr());
+                            values.put("claims", "{\"id_token\":{\"acr\":{\"essential\":true,\"values\":[\""
+                                    + stepUp.acr() + "\"]}}}");
+                        }).build();
             }
 
             @Override public OAuth2AuthorizationRequest resolve(HttpServletRequest request, String registrationId) {
@@ -166,7 +200,15 @@ final class Pm01SpringOidcLogin {
         redirect.setRequestCache(new NullRequestCache());
         redirect.setAuthenticationFailureHandler((request, response, ignored) -> reject(response));
         // Do not use encodeRedirectURL: even a cookie-less start must not expose a container session ID.
-        redirect.setAuthorizationRedirectStrategy((request, response, location) -> redirect(response, 302, location));
+        // Step-up POST is a same-origin fetch. Do not follow its IdP destination with browser request headers.
+        redirect.setAuthorizationRedirectStrategy((request, response, location) -> {
+            if (stepUpRoute(request)) {
+                response.setHeader("X-OA-Step-Up-Location", location);
+                respond(response, 204);
+            } else {
+                redirect(response, 302, location);
+            }
+        });
 
         var handoff = new CallbackHandoff(new Pm01OidcCallbackCandidate(configuration, clock));
         var callback = new OAuth2LoginAuthenticationFilter(candidates, handoff, CALLBACK) {
@@ -176,8 +218,14 @@ final class Pm01SpringOidcLogin {
                 var evidence = handoff.take(request, response, authentication);
                 boolean attached;
                 try {
-                    attached = attachment.attach(request, evidence.issuer(), evidence.subject(), evidence.sid(),
-                            evidence.bearerForPm01(), evidence.sdkAccessTokenDeadline());
+                    if (stepUp != null && request.getAttribute(STEP_UP_BINDING) instanceof Pm01WebSessionBoundary.StepUp binding) {
+                        stepUp.sessions().acceptStepUp(request, binding, evidence.issuer(), evidence.subject(), evidence.sid(),
+                                evidence.bearerForPm01(), evidence.sdkAccessTokenDeadline());
+                        attached = true;
+                    } else {
+                        attached = attachment.attach(request, evidence.issuer(), evidence.subject(), evidence.sid(),
+                                evidence.bearerForPm01(), evidence.sdkAccessTokenDeadline());
+                    }
                 } catch (RuntimeException ignored) {
                     attached = false; // Do not expose OA verification failures, input or credentials.
                 }
@@ -203,7 +251,8 @@ final class Pm01SpringOidcLogin {
         callback.setAuthenticationManager(Objects.requireNonNull(manager));
         callback.afterPropertiesSet();
 
-        return new DefaultSecurityFilterChain(request -> route(request, LOGIN) || route(request, CALLBACK),
+        return new DefaultSecurityFilterChain(request -> route(request, LOGIN) || route(request, CALLBACK)
+                        || (stepUp != null && stepUpRoute(request)),
                 (request, response, chain) -> {
                     var req = (HttpServletRequest) request;
                     var res = (HttpServletResponse) response;
@@ -221,11 +270,19 @@ final class Pm01SpringOidcLogin {
                         return;
                     }
                     try {
+                        if (req.getParameter("error") != null) {
+                            // Consume a matched denial before returning. Wrong-state errors cannot cancel another request.
+                            var pending = authorizationRequests.removeAuthorizationRequest(req, res);
+                            if (pending != null && pending.getAttribute(STEP_UP_BINDING) != null) redirect(res, 303, "/");
+                            else reject(res);
+                            return;
+                        }
                         chain.doFilter(request, response);
                     } catch (RuntimeException ignored) {
                         // A protocol/transport exception cannot reach a generic app error handler with callback input.
                         if (!res.isCommitted()) reject(res);
                     } finally {
+                        req.removeAttribute(STEP_UP_BINDING);
                         handoff.close(req);
                     }
                 }, redirect, callback);
@@ -256,6 +313,11 @@ final class Pm01SpringOidcLogin {
     private static boolean route(HttpServletRequest request, String path) {
         return request.getDispatcherType() == DispatcherType.REQUEST && "GET".equals(request.getMethod())
                 && "".equals(request.getContextPath()) && path.equals(request.getRequestURI());
+    }
+
+    private static boolean stepUpRoute(HttpServletRequest request) {
+        return request.getDispatcherType() == DispatcherType.REQUEST && "POST".equals(request.getMethod())
+                && "".equals(request.getContextPath()) && STEP_UP.equals(request.getRequestURI());
     }
 
     private static boolean fromOrigin(HttpServletRequest request, URI origin) {
@@ -317,8 +379,11 @@ final class Pm01SpringOidcLogin {
 
         @Override public synchronized void saveAuthorizationRequest(OAuth2AuthorizationRequest authorization,
                 HttpServletRequest request, HttpServletResponse response) {
-            if (!route(request, LOGIN) || authorization == null) throw denied();
-            var session = request.getSession(true);
+            if (authorization == null || !(route(request, LOGIN) || stepUpRoute(request))) throw denied();
+            boolean elevate = stepUpRoute(request);
+            var session = request.getSession(!elevate);
+            if (session == null || (elevate && (!Objects.equals(request.getRequestedSessionId(), session.getId())
+                    || !(authorization.getAttribute(STEP_UP_BINDING) instanceof Pm01WebSessionBoundary.StepUp)))) throw denied();
             session.setAttribute(KEY, new Pending(session.getId(), authorization, clock.instant().plus(MAX_AGE)));
         }
 
@@ -335,7 +400,11 @@ final class Pm01SpringOidcLogin {
                     return null;
                 }
                 if (!pending.authorization.getState().equals(request.getParameter("state"))) return null;
-                if (consume) session.removeAttribute(KEY);
+                if (consume) {
+                    session.removeAttribute(KEY);
+                    var binding = pending.authorization.getAttribute(STEP_UP_BINDING);
+                    if (binding != null) request.setAttribute(STEP_UP_BINDING, binding);
+                }
                 return pending.authorization;
             } catch (IllegalStateException ignored) {
                 return null; // Invalidated concurrently by trusted session infrastructure.

@@ -22,22 +22,26 @@ def submitted(policy='DEFAULT-RETAINED'):
     report['observations'].update(
         isolated_synthetic_realm=True, capture_ipv4_loopback_only=True, capture_memory_only=True,
         capture_synthetic_recipients_only=True, capture_no_delivery_forwarding_or_web_ui=True,
-        trusted_tls_to_capture=True, other_egress_blocked=True,
+        trusted_tls_to_capture=True, untrusted_smtp_ca_rejected=True,
+        wrong_smtp_certificate_name_rejected=True, other_egress_blocked=True,
         host_and_existing_egress_controls_unchanged=True, fixed_https_realm_issuer_and_callback=True,
         native_forgot_password_flow=True, sensitive_material_not_logged_or_retained=True,
         active_captured_messages=1, unknown_usable_links=0, disabled_usable_links=0,
-        same_public_response=True, request_window_seconds=60, repeat_limit_enforced=True,
+        same_public_response=True, effective_link_lifetime_seconds=300, request_window_seconds=60,
+        target_smtp_mail_commands_in_window=1, capture_limit_rejections_in_window=0, repeat_limit_enforced=True,
         valid_link_changed_credentials=True, old_password_rejected=True,
         new_password_works_in_clean_session=True, reused_link_changed_credentials=False,
         independent_expired_link_changed_credentials=False, existing_mfa_still_required_and_usable=True,
         old_token_active_before_reset=True, same_unexpired_old_token_used=True,
-        old_token_active_after_reset_before_any_revoke=True, other_account_still_active=True,
+        other_account_still_active=True,
         audit_request_and_update_correlated=True, audit_expected_events_and_scope_only=True,
         cleanup_capture_listener_closed=True, cleanup_capture_memory_released=True,
         cleanup_temporary_files_removed_or_absent=True, cleanup_realm_removed=True,
         cleanup_tls_material_removed=True, cleanup_credentials_destroyed=True,
     )
-    if policy != 'DEFAULT-RETAINED':
+    if policy == 'DEFAULT-RETAINED':
+        report['observations']['old_token_active_after_reset_before_any_revoke'] = True
+    else:
         report['observations'].update(old_token_active_after_explicit_revoke=False,
                                       replacement_session_still_active=True, audit_explicit_revoke_correlated=True)
     if policy == 'EXPLICIT-REVOKE-IDP-AND-OA':
@@ -49,6 +53,113 @@ def submitted(policy='DEFAULT-RETAINED'):
 def run(*args):
     return subprocess.run([sys.executable, '-B', str(SCRIPT), *map(str, args)],
                           capture_output=True, text=True, check=False, timeout=5)
+
+
+class RecoveryInputIndexTest(unittest.TestCase):
+    def test_confirmed_mode_refuses_wrong_limits_or_policy_digest(self):
+        from hashlib import sha256
+        raw = (ROOT / 'qa/fixtures/stage03a_pm01_recovery_policy.json').read_bytes()
+        approved = json.loads(raw)
+        fields = ('session_policy', *EVIDENCE.INPUT_LIMITS)
+        index = EVIDENCE.inputs_template() | {key: approved[key] for key in fields}
+        index.update({key: '4' * 64 for key in EVIDENCE.INPUT_RECORDS})
+        index['recovery_policy_record_sha256'] = sha256(raw).hexdigest()
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'index.json'
+            path.write_text(json.dumps(index), encoding='utf-8')
+            result = run('--inputs', path, '--confirmed-policy')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(json.loads(result.stdout)['authorizes_execution'])
+            for change in ({'session_policy': 'DEFAULT-RETAINED'}, {'link_lifetime_seconds': 301},
+                           {'per_account_window_seconds': 59}, {'max_messages_per_account_per_window': 2},
+                           {'recovery_policy_record_sha256': '0' * 64}):
+                path.write_text(json.dumps(index | change), encoding='utf-8')
+                rejected = run('--inputs', path, '--confirmed-policy')
+                self.assertEqual((rejected.returncode, rejected.stdout), (1, ''))
+                self.assertIn('Pre-run input rejected', rejected.stderr)
+
+    def test_blank_pre_run_index_is_unapproved_and_not_a_run_report(self):
+        preview = run('--inputs-preview')
+        self.assertEqual(0, preview.returncode, preview.stderr)
+        blank = json.loads(preview.stdout)
+        self.assertEqual('PRE-RUN-INPUTS', blank['kind'])
+        self.assertNotIn('observations', blank)
+        self.assertIsNone(blank['session_policy'])
+        self.assertTrue(all(blank[field] is None for field in EVIDENCE.INPUT_RECORDS + EVIDENCE.INPUT_LIMITS))
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'index.json'
+            path.write_text(preview.stdout, encoding='utf-8')
+            status = run('--inputs', path)
+            self.assertEqual(1, status.returncode, status.stderr)
+            result = json.loads(status.stdout)
+            self.assertEqual('NOT-RUN', result['review_state'])
+            self.assertFalse(result['authorizes_execution'])
+            self.assertEqual({'session_policy', *EVIDENCE.INPUT_RECORDS, *EVIDENCE.INPUT_LIMITS},
+                             set(result['missing_inputs']))
+            self.assertNotEqual(0, run(path).returncode)
+            self.assertNotEqual(0, run('--inputs', path, '--inputs-preview').returncode)
+            self.assertNotEqual(0, run('--inputs', path, path).returncode)
+            path.write_text(run('--preview').stdout, encoding='utf-8')
+            self.assertNotEqual(0, run('--inputs', path).returncode)
+
+    def test_only_complete_policy_index_can_request_human_review(self):
+        index = EVIDENCE.inputs_template()
+        index.update(capture_scope_record_sha256='4' * 64, independent_network_boundary_review_sha256='5' * 64,
+                     recovery_policy_record_sha256='6' * 64, audit_and_cleanup_plan_sha256='7' * 64,
+                     link_lifetime_seconds=300, per_account_window_seconds=60,
+                     max_messages_per_account_per_window=1)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'index.json'
+
+            def review(report):
+                path.write_text(json.dumps(report), encoding='utf-8')
+                run_result = run('--inputs', path)
+                self.assertEqual('', run_result.stderr)
+                return run_result, json.loads(run_result.stdout)
+
+            for policy in EVIDENCE.POLICIES:
+                with self.subTest(policy=policy):
+                    index['session_policy'] = policy
+                    run_result, result = review(index)
+                    self.assertEqual(0, run_result.returncode)
+                    self.assertEqual('REVIEW-REQUIRED', result['review_state'])
+                    self.assertFalse(result['authorizes_execution'])
+                    self.assertEqual([], result['missing_inputs'])
+                    self.assertNotIn(policy, run_result.stdout)
+                    self.assertNotIn('4' * 64, run_result.stdout)
+            for field in ('session_policy', *EVIDENCE.INPUT_RECORDS, *EVIDENCE.INPUT_LIMITS):
+                with self.subTest(field=field):
+                    run_result, result = review(index | {field: None})
+                    self.assertEqual(1, run_result.returncode)
+                    self.assertEqual('INCOMPLETE', result['review_state'])
+                    self.assertFalse(result['authorizes_execution'])
+                    self.assertEqual([field], result['missing_inputs'])
+
+    def test_rejects_unsafe_fields_and_invalid_values_without_echo(self):
+        blank = EVIDENCE.inputs_template()
+        variations = (
+            {'schema': True}, {'scope': 'admin-assisted-recovery'}, {'kind': 'EXECUTED'},
+            {'session_policy': ['DEFAULT-RETAINED']}, {'session_policy': 'marker-never-print'},
+            {'independent_network_boundary_review_sha256': True},
+            {'capture_scope_record_sha256': 'F' * 64}, {'link_lifetime_seconds': True},
+            {'per_account_window_seconds': 0}, {'max_messages_per_account_per_window': 2**31},
+            {'smtp_credentials': 'marker-never-print'},
+        )
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'marker-never-print.json'
+            invalid = [json.dumps(blank | change) for change in variations]
+            incomplete_schema = blank.copy()
+            del incomplete_schema['capture_scope_record_sha256']
+            invalid.append(json.dumps(incomplete_schema))
+            invalid.append(json.dumps(blank)[:-1] + ',"session_policy":"marker-never-print"}')
+            for raw in invalid:
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding='utf-8')
+                    result = run('--inputs', path)
+                    self.assertEqual(1, result.returncode)
+                    self.assertEqual('', result.stdout)
+                    self.assertIn('Pre-run input rejected', result.stderr)
+                    self.assertNotIn('marker-never-print', result.stderr)
 
 
 class RecoveryEvidenceTest(unittest.TestCase):
@@ -93,6 +204,12 @@ class RecoveryEvidenceTest(unittest.TestCase):
             ('disabled_usable_links', 1),
             ('same_public_response', False),
             ('request_window_seconds', 0),
+            ('request_window_seconds', 59),
+            ('effective_link_lifetime_seconds', 301),
+            ('target_smtp_mail_commands_in_window', 2),
+            ('capture_limit_rejections_in_window', 1),
+            ('untrusted_smtp_ca_rejected', False),
+            ('wrong_smtp_certificate_name_rejected', False),
             ('repeat_limit_enforced', False),
             ('valid_link_changed_credentials', False),
             ('old_password_rejected', False),
@@ -112,7 +229,8 @@ class RecoveryEvidenceTest(unittest.TestCase):
             ('audit_explicit_revoke_correlated', False),
         ):
             with self.subTest(observation=name):
-                report = submitted('EXPLICIT-REVOKE-IDP-AND-OA')
+                policy = 'DEFAULT-RETAINED' if name == 'old_token_active_after_reset_before_any_revoke' else 'EXPLICIT-REVOKE-IDP-AND-OA'
+                report = submitted(policy)
                 report['observations'].update({name: bad, 'cleanup_tls_material_removed': None})
                 result = EVIDENCE.check(report)
                 self.assertEqual('FAIL-REPORTED', result['review_state'])

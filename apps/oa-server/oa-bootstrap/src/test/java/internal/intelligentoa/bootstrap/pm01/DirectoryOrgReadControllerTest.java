@@ -21,6 +21,7 @@ import java.security.interfaces.RSAPublicKey;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.List;
@@ -29,6 +30,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.BeansException;
@@ -242,6 +244,63 @@ class DirectoryOrgReadControllerTest {
         }
     }
 
+    @Test void continuationIsRejectedWhenBearerExpiresDuringActiveIntrospection() throws Exception {
+        var clock = new FixtureClock(EXPIRES.minusNanos(1));
+        var introspections = new AtomicInteger();
+        var reads = new AtomicInteger();
+        var session = new AtomicReference<AuthenticatedSession>();
+        var refreshedExpiry = EXPIRES.plusSeconds(90);
+        var refreshedToken = accessToken(EXPIRES, refreshedExpiry);
+        var authentication = new Pm01Authentication(token -> {
+            int call = introspections.incrementAndGet();
+            assertEquals(call < 3 ? AUTH.substring(7) : refreshedToken, token);
+            // The provider still reports active even though the old bearer expires while we await its answer.
+            if (call == 2) clock.at = EXPIRES;
+            return livePrincipal("synthetic-human", true, call < 3 ? EXPIRES : refreshedExpiry);
+        }, ISSUER, "oa-api", "oa-web",
+                Optional.of(new Pm01SignedAccessToken((RSAPublicKey) SIGNING_PAIR.getPublic(), KEY_ID)), clock);
+        try (var context = enabled()) {
+            singleton(context, "testAuthentication", authentication);
+            singleton(context, "testRuntime", (DirectoryOrgReadRuntime) () -> (who, size, cursor) -> {
+                assertEquals(1, size);
+                if (reads.incrementAndGet() == 1) {
+                    assertNull(cursor);
+                    session.set(who);
+                    return new Page(List.of(new Entry(Kind.COMPANY, new UUID(0, 2), "Synthetic company")), CURSOR);
+                }
+                assertEquals(session.get(), who);
+                assertEquals(CURSOR, cursor);
+                return new Page(List.of(new Entry(Kind.DEPARTMENT, DEPARTMENT, "Synthetic department")), null);
+            });
+            context.refresh();
+            var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+            var first = mvc.perform(get(ORGS + "?pageSize=1").header("Authorization", AUTH)).andReturn().getResponse();
+            assertEquals(200, first.getStatus());
+            String cursor = JSON.readTree(first.getContentAsByteArray()).get("meta").get("cursor").stringValue();
+            assertEquals(CURSOR, cursor);
+            assertEquals(1, introspections.get());
+            assertEquals(1, reads.get());
+
+            String continuation = ORGS + "?pageSize=1&cursor=" + cursor;
+            var expired = mvc.perform(get(continuation).header("Authorization", AUTH)).andReturn().getResponse();
+            assertEquals(401, expired.getStatus());
+            assertEquals("Bearer", expired.getHeader("WWW-Authenticate"));
+            assertRejection(expired, "AUTH_REQUIRED");
+            assertEquals(EXPIRES, clock.instant());
+            assertEquals(2, introspections.get());
+            assertEquals(1, reads.get(), "expiry at the provider response must stop before the organization read port");
+
+            var refreshed = mvc.perform(get(continuation).header("Authorization", "Bearer " + refreshedToken))
+                    .andReturn().getResponse();
+            assertEquals(200, refreshed.getStatus());
+            var body = JSON.readTree(refreshed.getContentAsByteArray());
+            assertEquals(DEPARTMENT.toString(), body.get("data").get(0).get("id").stringValue());
+            assertTrue(body.get("meta").get("cursor").isNull());
+            assertEquals(3, introspections.get());
+            assertEquals(2, reads.get());
+        }
+    }
+
     private static void assertRejection(MockHttpServletResponse response, String code) {
         assertEquals("no-store", response.getHeader("Cache-Control"));
         var body = JSON.readTree(response.getContentAsByteArray());
@@ -277,13 +336,27 @@ class DirectoryOrgReadControllerTest {
     }
 
     private static Pm01Authentication authentication(String liveSubject, BooleanSupplier active) {
-        return new Pm01Authentication(token ->
-                new DefaultOAuth2AuthenticatedPrincipal("synthetic", Map.of("active", active.getAsBoolean(), "iss", ISSUER,
-                    "sub", liveSubject, "sid", "synthetic-session", "azp", "oa-web",
-                    "aud", List.of("oa-api"), "exp", EXPIRES), List.of()),
+        return new Pm01Authentication(token -> livePrincipal(liveSubject, active.getAsBoolean(), EXPIRES),
                 ISSUER, "oa-api", "oa-web",
                 Optional.of(new Pm01SignedAccessToken((RSAPublicKey) SIGNING_PAIR.getPublic(), KEY_ID)),
                 Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    private static DefaultOAuth2AuthenticatedPrincipal livePrincipal(String subject, boolean active, Instant expires) {
+        return new DefaultOAuth2AuthenticatedPrincipal("synthetic", Map.of("active", active, "iss", ISSUER,
+                "sub", subject, "sid", "synthetic-session", "azp", "oa-web",
+                "aud", List.of("oa-api"), "exp", expires), List.of());
+    }
+
+    private static final class FixtureClock extends Clock {
+        private Instant at;
+        FixtureClock(Instant at) { this.at = at; }
+        @Override public Instant instant() { return at; }
+        @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+        @Override public Clock withZone(ZoneId zone) {
+            if (!ZoneOffset.UTC.equals(zone)) throw new UnsupportedOperationException("This fixture only supports UTC");
+            return this;
+        }
     }
 
     private static KeyPair signingPair() {
@@ -296,14 +369,16 @@ class DirectoryOrgReadControllerTest {
         }
     }
 
-    private static String accessToken() {
+    private static String accessToken() { return accessToken(NOW, EXPIRES); }
+
+    private static String accessToken(Instant issued, Instant expires) {
         var header = """
                 {"alg":"RS256","typ":"JWT","kid":"%s"}
                 """.formatted(KEY_ID);
         var payload = """
                 {"iss":"%s","sub":"synthetic-human","sid":"synthetic-session","aud":"oa-api",
                  "azp":"oa-web","typ":"Bearer","iat":%d,"exp":%d}
-                """.formatted(ISSUER, NOW.getEpochSecond(), EXPIRES.getEpochSecond());
+                """.formatted(ISSUER, issued.getEpochSecond(), expires.getEpochSecond());
         try {
             var encoding = Base64.getUrlEncoder().withoutPadding();
             var input = encoding.encodeToString(header.getBytes(StandardCharsets.UTF_8)) + "."

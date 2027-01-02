@@ -20,11 +20,14 @@ public final class OrganizationAuthorityAdapter implements OrganizationCommands.
     @Override public AuthorityDecision decide(Connection c, Actor actor, Command request, UUID replayResource) throws SQLException {
         Evaluation evaluation = source.load(c, actor, request, replayResource);
         if (evaluation == null || evaluation.policyVersion() < 0) throw new SQLException("Missing organization policy snapshot version");
-        return new AuthorityDecision(allows(c, actor, request, replayResource, evaluation), evaluation.policyVersion());
+        boolean allowed = allows(c, actor, request, replayResource, evaluation);
+        boolean receiptOnly = allowed && evaluation.receiptOnly() && replayResource == null;
+        return new AuthorityDecision(allowed && !receiptOnly, evaluation.policyVersion(), receiptOnly);
     }
 
     private boolean allows(Connection c, Actor actor, Command request, UUID replayResource, Evaluation evaluation) throws SQLException {
-        if (evaluation.actor() == null || evaluation.command() == null) return false;
+        if (evaluation.actor() == null || evaluation.command() == null
+                || (evaluation.receiptOnly() && !(request instanceof OrganizationCommands.DeactivateOrg))) return false;
         var verified = evaluation.actor();
         if (!actor.tenant().equals(verified.tenantId()) || !actor.account().equals(verified.accountId())
                 || !actor.person().equals(verified.personId()) || !actor.appointment().equals(verified.appointmentId())
@@ -121,5 +124,10 @@ public final class OrganizationAuthorityAdapter implements OrganizationCommands.
 
     /** policyVersion is the authoritative decision snapshot revision, not the caller's epoch. */
     public record Evaluation(VerifiedActor actor, OrganizationCommandAuthority.Command command, Assignment assignment,
-                             Instant now, long policyVersion) {}
+                             Instant now, long policyVersion, boolean receiptOnly) {
+        public Evaluation(VerifiedActor actor, OrganizationCommandAuthority.Command command, Assignment assignment,
+                          Instant now, long policyVersion) {
+            this(actor, command, assignment, now, policyVersion, false);
+        }
+    }
 }

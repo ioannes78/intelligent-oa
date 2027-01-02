@@ -1,6 +1,6 @@
 # 03‑A 跨客户端交接
 
-本次 GitHub 同步包含当前应用代码、工程规则、[Cloud 脱敏证据及复跑源码](../../evidence/stage03a-cloud/README.md)。恢复时先运行交接快照，按实际 Git 提交核对状态。
+既有 GitHub 快照包含应用代码、工程规则和 [Cloud 脱敏证据及复跑源码](../../evidence/stage03a-cloud/README.md)。本批交接包含累计 03‑A 源码、合成测试及脱敏证据。接手以交付给你的确切提交 SHA 为准；先运行交接快照，核对实际 Git 提交和工作树差异。
 
 各阶段按 [高效工程执行 V1.0](AI-ENGINEERING.md) 增量开发和验证。先读取交接快照中的当前任务、规则入口和下一步，按需查阅下方历史记录。
 
@@ -8,9 +8,23 @@
 
 Cloud 开发续接请先看[技术证据与集成交接](../stage03/03a-cloud-integration.md)。项目自管 Chrome 已在开启沙箱和 TLS 校验的独立配置中完成限定用例。下文保留原批次结果。
 
+**当前 PM‑01：** 本地已实现默认关闭的 OA 发起 SSO 升阶，定向 Java、Web 回归及受信回环 HTTPS 10/10 组有限联测已通过；真实浏览器升阶仍未跑。配置、独立联测结果与下一步以 [OA 升阶证据](../stage03/03a-pm01-oa-step-up-result.md) 为准。以下旧批次中的「OA 升阶未接」仅描述当时的验证边界。
+
+**当前并行开发与验证：** [PM‑04 停用重放与 PM‑01 预认证资源保护](../stage03/03a-replay-admission-regression.md)。前批 [PM‑04 组织目标及 PM‑05 任职创建锚点](../stage03/03a-organization-appointment-targets.md)。前批 [PM‑05 账号影响范围及 PM‑55 消费前再鉴权](../stage03/03a-account-impact-attempt-reauthorization.md)。前批 [PM‑05 人员任职窗口与 PM‑06 草稿资格](../stage03/03a-people-window-role-draft.md)。前批 [PM‑05 人员最小投影与 PM‑55 尝试行锁](../stage03/03a-people-projection-attempt-lock.md)。前批 [PM‑08 授权执行与 PM‑55 拒绝审计](../stage03/03a-grant-execution-and-denial-transactions.md)。上一批 [PM‑55 同键竞争与 PM‑04 续页到期](../stage03/03a-queue-contention-and-directory-expiry.md)已留恢复点。此前 [PM‑55 尝试消费、PM‑07 决定日志与 PM‑04 目录响应](../stage03/03a-native-transaction-guards.md)。前批 [PM‑55 排队事务与 PM‑07 已有决定可见性](../stage03/03a-queue-and-history-verification.md)，纯合成且不开放入口。前批 [PM‑07 授权决定与 PM‑55 审计查询](../stage03/03a-decision-audit-boundary-verification.md)单列合成切片、技术证据和运行缺口。此前 [PM‑04 目录与 PM‑55 查询](../stage03/03a-business-isolated-integration.md)分别完成合成隔离联调和定向离线接线；不重复已通过的批次。各切片不等 Chrome；正式运行的权威来源和最小角色分别核验，不要求重走历史企业送签。
+
+**并行续接：** [业务离线回归](../stage03/03a-business-offline-regression.md)补齐 PM‑04 切岗／退出后的续页清理和 PM‑55 游标绑定，并复跑 PM‑07 决定事务。仅合成回归，不开启入口。真实 Chrome 与自助恢复继续按[并行预检](../stage03/03a-parallel-preflight.md)和[剩余输入](../stage03/03a-remaining-inputs.md)独立安排；历史送签资料不阻本地开发。
+
+**v14 目录预检：** [PM‑04 合成接线实测](../stage03/03a-pm04-synthetic-runtime-preflight.md)已通过 18/18，随后使用实际 `LabApplication` 和测试专用目录端口复验 18/18。随后[原编号正式单公司只读切片](../stage03/03a-pm04-org-read-qa-result.md)已执行，实际选岗 API 与双 epoch 失效实测，复测 20/20；整项验收仍为 0/22。只用合成数据，不等待 Chrome 或私有业务数据。
+
+**PM‑55 正式只读切片：** [受信 HTTPS 与实际 Boot/V011/V012](../stage03/03a-pm55-audit-read-qa-result.md)复测 19/19；验证独立投影角色、选岗、四字段首续页及撤权。下一步接 PM‑07 合成决定、真实收据和关键审计，不开启导出、Worker 或生产入口。
+
+**PM‑01 Chrome 迁移前置：** [四组接手与开跑门禁](../stage03/03a-pm01-chrome-handoff.md)已提供目标 Chrome 沙箱检查、五项非交互批跑与人工协作的独立 IdP 撤销探针。当前候选四组均未跑 Chrome；目标端须装配隔离夹具，撤销须保留独立对照。恢复策略已确认；邮件专用 realm、原生请求与首段驱动已通过离线接线，仍须批准并实证目标出站与 Keycloak 发信。接手后在符合条件的 Chrome 测试宿主中另配恢复专用隔离夹具：前 3 组不等 SMTP；第 4 组先单独验证 Keycloak 回环出站与真实 STARTTLS 发信（含两个证书负例），再联测限频、定向撤销和恢复页面。应用限频及定向撤销不计为已实现。不是四组一键包。
+
+后续并行用例见 [PM‑01 合成身份就绪清单](../stage03/03a-pm01-synthetic-qa-readiness.md)和 [PM‑07／PM‑55 合成验收用例](../stage03/03a-pm07-pm55-synthetic-qa-cases.md)；两份清单不计为运行结果。
+
 ## 从哪里接手
 
-- 从公开仓库 [03‑A 开发分支](https://github.com/ioannes78/intelligent-oa/tree/stage03/03-a-local) 接手。本批增量以远端快照 `bb32f5b441c2eaa5a4a1e00b6730aa8c9fe2b082` 为同步基点，固定起点为 `32c6f0d1083e3e9842497e51a79862b3a50d95d4`；用实际 Git 分支 HEAD 核对最新快照。本次同步只覆盖该分支，不改 `main` `fb578316fe2be8b54bc372aec07e06beb9cbc729`、V8 `231b1ed524340dbe76ea2c6ba47f459bafca3ce3` 或历史交接分支，不自动合并。
+- 从公开仓库 [03‑A 开发分支](https://github.com/ioannes78/intelligent-oa/tree/stage03/03-a-local) 接手。本批增量以此前远端快照 `dbc636ab0974491964b2408af91d150acc8faab6` 为同步基点；它不含本批成果。核对检出版本与交付 SHA 一致。本次同步只覆盖该分支，不改 `main` `fb578316fe2be8b54bc372aec07e06beb9cbc729`、V8 `231b1ed524340dbe76ea2c6ba47f459bafca3ce3` 或历史交接分支，不自动合并。
 - 先读 [项目指令](../../AGENTS.md)、[安全规则](SECURITY_RULES.md)、[项目状态](PROJECT_STATUS.md)、[当前台账](state.json)、[未决项](OPEN_ISSUES.md) 和 [冻结索引](../baseline/INDEX.md)。按 [环境说明](ENVIRONMENT.md) 核对手头依赖；原始日志、私有缓存和离线制品不在 Git，换宿主不能假定已有。
 - 运行 `python3 -B scripts/handoff/handoff.py check`、`snapshot` 和 `python3 -B scripts/recovery/check_baselines.py`；这些只核结构、冻结编号和本地状态，不授权运行或代替产品验收。接手按 [工作流程](WORKFLOW.md) 执行，凭据不要写入共享文件或聊天。
 
@@ -18,7 +32,7 @@ Cloud 开发续接请先看[技术证据与集成交接](../stage03/03a-cloud-in
 
 - **数据库独立批次 44/44。** [PostgreSQL 实测](../stage03/03a-db-verification-result.md) 包含主库 V001–V016、目录 V001–V005、17 个脚本共 21 次验证；仅私有 Unix socket、合成数据、独立角色，临时集群已清理，两次早期失败及修正留证。单连接 SQL 和目录当前角色验证通过，不代表连接池、双连接、字段隔离角色或应用联调；现有 `oa_runtime` 的基础字段读权与未来批准投影不同。
 - **本地候选已覆盖 19 个冻结 API 动作的契约。** 最新实际构建见 [本地实施](../stage03/03a-local-implementation.md) 与 [22 项 QA 证据矩阵](../stage03/03a-qa-evidence.md)。PM‑04 组织读、PM‑07 批准/拒绝、PM‑55 查询已有默认关闭 MVC 注册；没有可信生产端口，人员、组织写、PM‑06/08 与导出排队仍无生产映射。`policy.draft` 不默认子类型；账号/任职重放未获独立读权，保持关闭。组织写会话桥只在事务内核可信主体，不能替代正式审批、范围、分级或离任交接。
-- **最新禁网复核：** Maven 19/19、Java 469 项通过（3 项真库用例另有实测，本轮跳过）、前端 53/53、Vue 类型检查与打包通过；恢复及静态测试 114/114、交接 6/6。[验证记录](../stage03/03a-local-implementation.md)
+- **最近一次完整禁网构建**见[v14 合并候选与恢复点](../stage03/03a-replay-admission-regression.md#累计离线回归与验收)：Maven 19/19、Java 511 通过（3 项真库按配置跳过）、Vue 类型检查及默认打包、Node 64/64。这是 v14 固定候选的结果；随后 PM‑04 和 PM‑55 已执行上述合成正式切片，不等 Chrome，也不要求提供私有数据。
 - **PM‑04 合成回归：** 同公司可续页并重验授权，跨租户或撤权后拒绝旧游标，不准备或执行目录投影 SQL。正式权威来源、批准人和最小运行角色未签核，入口继续关闭。
 - **PM‑01 三方联调 8/8 组有限通过。** [Bearer API 实测](../stage03/03a-pm01-native-api-result.md)覆盖实际验签/内省、选岗/独立读回、真库收据和审计，以及 IdP 注销后未过期令牌被拒绝；临时三组件均已清理。另有[真实 SDK/Servlet 回调 7/7](../stage03/03a-pm01-native-servlet-result.md)，验证实际 Cookie 响应、会话轮换、CSRF、选岗及本地退出。这两个批次未运行浏览器、MFA 或重置；独立生命周期切片见下文。完整产品验收仍 **0/22**，`C-OCI-01 BLOCKED` 不变。
 

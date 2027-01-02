@@ -14,4 +14,6 @@
 
 [复跑源码](reproduction/) 以原合成夹具的目录结构保存 Cloud 运行脚本、探针和 SQL。脚本依赖工作区原有绝对路径和已核验离线构建制品。复跑前按 [恢复说明](../../docs/project/ENVIRONMENT.md) 核对路径与输入，使用独立回环环境及临时生成的凭据。浏览器验证保持沙箱和 TLS 证书校验。
 
+后续本地候选的服务端升阶见 [OA 升阶结果](../../docs/stage03/03a-pm01-oa-step-up-result.md)；浏览器及恢复准备见 [并行预检](../../docs/stage03/03a-parallel-preflight.md)。这两份记录不回填上表的 Cloud 历史证据。
+
 [当前开发及交接](../../docs/project/HANDOVER.md) · [集成证据](../../docs/stage03/03a-cloud-integration.md) · [正式 QA 矩阵](../../docs/stage03/03a-qa-evidence.md) · [两批验收计划](../../docs/stage03/03a-final-acceptance.md)

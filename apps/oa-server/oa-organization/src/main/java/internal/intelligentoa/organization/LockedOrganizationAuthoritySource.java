@@ -47,9 +47,19 @@ public final class LockedOrganizationAuthoritySource implements OrganizationAuth
         var assignment = OrganizationRuleSnapshot.normalize(identity.actor(), action, snapshot);
         boolean sameCompany = !(request instanceof OrganizationCommands.CreateAppointment create)
                 || identity.actor().companyId().equals(create.request().companyId());
-        var target = sameCompany && assignment.current() && assignment.policyComplete() && !assignment.rules().isEmpty()
-                ? targets.resolve(c, actor, request, snapshot.revision(), identity.now(), identity.actor().companyId()) : null;
-        return new Evaluation(identity.actor(), target, assignment, identity.now(), snapshot.revision());
+        OrganizationCommandAuthority.Command target = null;
+        boolean receiptOnly = false;
+        if (sameCompany && assignment.current() && assignment.policyComplete() && !assignment.rules().isEmpty()) {
+            if (request instanceof OrganizationCommands.DeactivateOrg deactivate) {
+                var resolved = targets.resolveDeactivation(c, actor, deactivate, identity.actor().companyId());
+                receiptOnly = resolved.receiptOnly();
+                // A replay of this transition must still refer to its exact disabled row/version.
+                if (replayResource == null || receiptOnly) target = resolved.command();
+            } else {
+                target = targets.resolve(c, actor, request, snapshot.revision(), identity.now(), identity.actor().companyId());
+            }
+        }
+        return new Evaluation(identity.actor(), target, assignment, identity.now(), snapshot.revision(), receiptOnly);
     }
 
     @Override public boolean canSeeEffect(Connection c, Actor actor, Command request, UUID replayResource,

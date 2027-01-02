@@ -3,7 +3,7 @@ import { createSameOriginPm01Session, type Pm01SessionState } from '../identity/
 import { createPm01WebSessionClient, type Pm01WebSessionBinding, type Pm04OrganizationPage } from '../identity/pm01-web-session'
 
 export type Pm01PageState = Pm01SessionState | {
-  readonly kind: 'disabled' | 'checking' | 'metadata-error' | 'redirecting' | 'logout-pending' | 'logout-confirmed' | 'logout-unconfirmed'
+  readonly kind: 'disabled' | 'checking' | 'metadata-error' | 'redirecting' | 'step-up-pending' | 'logout-pending' | 'logout-confirmed' | 'logout-unconfirmed'
 }
 
 type BoundSession = {
@@ -31,7 +31,7 @@ export function canBeginPm01Login(state: Pm01PageState): boolean {
 
 /** One document's cookie-session binding. No automatic rebinding or retried writes. */
 export function createPm01PageSession(buildEnabled: boolean, notify: (state: Pm01PageState) => void,
-  directory?: { notify: (state: OrganizationDirectoryState) => void }) {
+  directory?: { notify: (state: OrganizationDirectoryState) => void }, stepUpIssuer?: string) {
   const loginUrl = buildEnabled ? loginUrlFor(globalThis.location?.origin) : undefined
   const web = loginUrl ? createPm01WebSessionClient() : undefined
   let state: Pm01PageState = { kind: web ? 'signed-out' : 'disabled' }
@@ -153,6 +153,33 @@ export function createPm01PageSession(buildEnabled: boolean, notify: (state: Pm0
     }
   }
 
+  function canStepUp() {
+    return Boolean(active && stepUpIssuer && bound && state.kind === 'error' && state.profileDenied)
+  }
+
+  async function beginStepUp() {
+    if (!web || !bound || !stepUpIssuer || !canStepUp()) return
+    bound.controller.checkExpiry()
+    if (!bound || !canStepUp()) return
+    const previous = bound
+    const expected = generation
+    const op = new AbortController()
+    pending = op
+    publish({ kind: 'step-up-pending' })
+    try {
+      const target = await web.beginStepUp(previous.binding, stepUpIssuer, op.signal)
+      if (!isCurrent(expected) || bound !== previous) return
+      if (target) {
+        globalThis.location.assign(target)
+        return
+      }
+    } catch { /* Never retry a write automatically or expose the location. */ }
+    finally { if (pending === op) pending = undefined }
+    if (isCurrent(expected) && bound === previous) {
+      publish({ kind: 'error', profileDenied: true, message: '未能开始额外验证，当前会话权限未提升。' })
+    }
+  }
+
   function operation(run: (controller: BoundSession['controller']) => Promise<void>) {
     if (!active || !bound) return
     const expected = generation
@@ -192,7 +219,7 @@ export function createPm01PageSession(buildEnabled: boolean, notify: (state: Pm0
 
   return {
     get state() { return state },
-    activate, deactivate, beginLogin, logout, readOrganizations,
+    activate, deactivate, beginLogin, beginStepUp, canStepUp, logout, readOrganizations,
     checkExpiry() { if (active) bound?.controller.checkExpiry() },
     refresh() {
       if (state.kind === 'ready' || state.kind === 'error') return operation(controller => controller.refresh())

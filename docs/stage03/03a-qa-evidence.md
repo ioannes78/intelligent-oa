@@ -1,5 +1,20 @@
 # 03-A 原 QA 编号与验证证据
 
+- **v14 合成目录接线预检**：[PM‑04 回环预检 18/18](03a-pm04-synthetic-runtime-preflight.md)为 QA‑ORG‑01/06/08、QA‑IAM‑05/06 补充同公司分页、越域拒绝、撤权及独立 ACL 证据。单独 Servlet 装配不替代完整应用，也不关闭任何原 QA。
+- **人员任职窗口与草稿资格**：[本地增量](03a-people-window-role-draft.md)分别补充人员 JDBC 半开窗及 PM‑06 委托资格的限定证据；不替代实际人员、治理和角色来源。
+
+- **尝试消费、决定日志与目录响应**：[限定回归](03a-native-transaction-guards.md)补充真库 V015/V016、PM‑07 决定日志与回滚、PM‑04 响应字段校验。合成审计端口不等于真实关键审计或产品验收。
+
+- **排队事务与历史可见性**：[本批记录](03a-queue-and-history-verification.md)追踪 PM‑55 排队关键审计及 PM‑07 已有决定的独立可见性；不关闭任何原 QA，不视为导出端到端。
+
+- **授权决定与审计查询**：[并行验证](03a-decision-audit-boundary-verification.md)分别记录 PM‑07 和 PM‑55 的合成证据、运行边界及需补的实际输入；不关闭任何原 QA。
+
+- **业务隔离联调**：[目录及审计查询](03a-business-isolated-integration.md)补充 QA‑ORG‑01/06、QA‑IAM‑05/06 和 QA‑SEC‑05 的切片证据；真实部署、实际业务角色与产品验收另计。
+
+- **业务离线切片**：[PM‑04 目录切岗／退出、PM‑07 决定事务、PM‑55 游标绑定](03a-business-offline-regression.md)补充 QA‑ORG‑05/06、QA‑IAM‑06、QA‑SEC‑04/05 的合成证据，无浏览器、真库或业务入口新实测。
+
+- **PM‑01 OA 发起 SSO 升阶切片**：定向 Java 和 Web 覆盖匹配取消、不刷新原权限、弱或旧证据拒绝、会话轮换和旧 Cookie 失效；实际受信 HTTPS 结果及剩余浏览器缺口见 [本轮记录](03a-pm01-oa-step-up-result.md)。仅补充 QA‑IAM‑01、QA‑SEC‑03/06，不关闭任何一项。[后续并行预检](03a-parallel-preflight.md)仅准备浏览器复跑与恢复开跑前输入，不是新增实测。
+
 - **PM-01 真实 Chrome MFA 切片**：实际资料路由对已登录的单因素会话返回 403，错误 OTP 被拒，密码与 OTP 双因素的新会话读取成功。补充 QA-IAM-01 与 QA-SEC-03 的部分证据。[Cloud 集成记录](03a-cloud-integration.md)
 
 - **目录 UI 与审计投影切片**：Chrome 桌面首页、390px 续页和 401 失效反馈有限通过；真实 PostgreSQL 从合成 V011 事件验证 V012 投影、分页和租户边界。补充 QA-ORG-02/06/14、QA-IAM-01/05/06、QA-SEC-04/05 的部分证据。[Cloud 并行增量](03a-cloud-integration.md#并行增量)
@@ -8,7 +23,7 @@
 
 - **PM-04 真实认证、目录与连接池切片**：两个合成用户使用真实 Keycloak 和受信 HTTPS。异租户令牌经过应用鉴权到达固定查询后被拒绝，同一物理连接复用无租户残留，真实注销后旧令牌和游标在 JDBC 前被拒绝。补充 QA-ORG-01/02/06、QA-IAM-01/05/06 和 QA-SEC-03 的部分证据。[Cloud 集成记录](03a-cloud-integration.md)
 
-**产品 QA：0/22 已验收，22/22 `NOT-RUN`。** 仅覆盖获批的 03-A P0；编号和归属以 [BL-05 ORG/IAM](../baseline/OA-DESIGN-BL-V1.0/BL-05.md#L311-L341)、[BL-05 SEC](../baseline/OA-DESIGN-BL-V1.0/BL-05.md#L484-L495)、[DEL-14 ORG/IAM](../baseline/OA-DD-BL-V1.0/DEL-14.md#L23-L53) 与 [DEL-14 SEC](../baseline/OA-DD-BL-V1.0/DEL-14.md#L196-L207) 为准。此表记录每项已有的**切片证据**，不重定义 QA、AT 或各入口的批准范围。
+**产品 QA：0/22 整项已验收。** [PM‑04 单公司只读正式切片](03a-pm04-org-read-qa-result.md)已执行，复测 20/20；QA‑ORG‑01/04/06/08、QA‑IAM‑03/05/06 有正式切片证据、整项待完成。[PM‑55 单公司审计只读正式切片](03a-pm55-audit-read-qa-result.md)复测 19/19，补充 QA‑ORG‑01/06/07/14、QA‑IAM‑05/06、QA‑SEC‑04/05。两批合计 11 个原编号有正式切片证据，另 11 个尚无正式切片执行。下表 `NOT-RUN` 指整项终验状态，不代表已列的切片未执行。 仅覆盖获批的 03-A P0；编号和归属以 [BL-05 ORG/IAM](../baseline/OA-DESIGN-BL-V1.0/BL-05.md#L311-L341)、[BL-05 SEC](../baseline/OA-DESIGN-BL-V1.0/BL-05.md#L484-L495)、[DEL-14 ORG/IAM](../baseline/OA-DD-BL-V1.0/DEL-14.md#L23-L53) 与 [DEL-14 SEC](../baseline/OA-DD-BL-V1.0/DEL-14.md#L196-L207) 为准。此表记录每项已有的**切片证据**，不重定义 QA、AT 或各入口的批准范围。
 
 - **Cloud 浏览器与目录切片**：项目自管 Chrome 的受信回环 HTTPS、绝对到期、本地和跨系统退出及两个独立迟到场景，补充 QA-IAM-01/03、QA-SEC-03。独立非所有者 JDBC 的固定查询和分页边界 15/15，补充 QA-ORG-02/06、QA-IAM-05/06。业务批的 OA HTTP 和正式授权尚待验证。[Cloud 技术证据](03a-cloud-integration.md)
 - **真实数据库切片**：[PostgreSQL 批次 44/44](03a-db-verification-result.md) 已通过主库 V001–V016、目录库 V001–V005 及所列 SQL 断言；以下带 FIXTURE 的 SQL 验证器已实跑；[JDBC 单独批次](03a-jdbc-verification-result.md) 的双连接围栏和 Hikari 复用另已通过 3/3。此切片不是对任何一行的完整产品验收。

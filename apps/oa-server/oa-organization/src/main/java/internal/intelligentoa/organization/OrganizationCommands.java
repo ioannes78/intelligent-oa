@@ -74,22 +74,34 @@ public final class OrganizationCommands {
                 Actor actor = resolver.current(c);
                 if (actor == null || !tenant.equals(actor.tenant())) throw new Failure(CONTEXT_INVALID);
                 // Missing/stale selected context is a pre-policy failure: it never reaches policy/receipts.
-                AuthorityDecision initial = requireAuthorized(c, actor, command, null);
+                AuthorityDecision initial = decision(c, actor, command, null);
                 long policyVersion = initial.policyVersion();
+                boolean receiptOnly = initial.receiptOnly() && command instanceof DeactivateOrg;
+                if (!initial.allowed() && !receiptOnly) throw new Rejected(actor, ACCESS_DENIED, policyVersion);
                 var scope = new ReceiptKey(actor.tenant(), actor.account(), actor.appointment(), key);
-                Receipt old = store.readReceipt(c, scope);
+                final Receipt old;
+                try {
+                    old = store.readReceipt(c, scope);
+                } catch (InvalidReceipt corrupt) {
+                    if (receiptOnly) throw new Rejected(actor, ACCESS_DENIED, policyVersion);
+                    throw corrupt;
+                }
                 if (old != null) {
                     if (old.action() != command.action() || !MessageDigest.isEqual(old.digest(), fingerprint)
                             || (command.target() != null && !command.target().equals(old.effect().resource()))) {
-                        throw new Rejected(actor, IDEMPOTENCY_CONFLICT, policyVersion);
+                        throw new Rejected(actor, receiptOnly ? ACCESS_DENIED : IDEMPOTENCY_CONFLICT, policyVersion);
                     }
                     if (old.effect().version() != (command.version() == null ? 0 : command.version() + 1)) {
+                        if (receiptOnly) throw new Rejected(actor, ACCESS_DENIED, policyVersion);
                         throw new SQLException("Invalid organization receipt result");
                     }
-                    // Recheck the persisted effect, including generated IDs. No reapplied mutation or success audit.
-                    requireAuthorized(c, actor, command, old.effect().resource());
+                    // Recheck the persisted effect and its independent read authorization; never reapply it.
+                    var replay = decision(c, actor, command, old.effect().resource());
+                    if (!replay.allowed()) throw new Rejected(actor, ACCESS_DENIED, replay.policyVersion());
                     return old.effect();
                 }
+                // Eligibility to verify a prior deactivation is never eligibility to prepare a new write.
+                if (receiptOnly) throw new Rejected(actor, ACCESS_DENIED, policyVersion);
                 final Effect effect;
                 try {
                     // Prepare must be read-only; only this phase can reject a state/validation precondition.
@@ -123,10 +135,9 @@ public final class OrganizationCommands {
         }
     }
 
-    private AuthorityDecision requireAuthorized(Connection c, Actor actor, Command command, UUID replayResource) throws SQLException {
+    private AuthorityDecision decision(Connection c, Actor actor, Command command, UUID replayResource) throws SQLException {
         AuthorityDecision decision = authority.decide(c, actor, command, replayResource);
         if (decision == null) throw new SQLException("Missing verified organization policy decision");
-        if (!decision.allowed()) throw new Rejected(actor, ACCESS_DENIED, decision.policyVersion());
         return decision;
     }
 
@@ -242,9 +253,13 @@ public final class OrganizationCommands {
         @Override public byte[] digest() { return digest.clone(); }
     }
 
-    /** Metadata for the exact locked decision, preserved across mutation and denial rollback. */
-    public record AuthorityDecision(boolean allowed, long policyVersion) {
-        public AuthorityDecision { if (policyVersion < 0) throw new IllegalArgumentException("Invalid policy version"); }
+    /** Metadata for the exact locked decision. Receipt-only permits checking a previous deactivation,
+     * not writing or returning an effect. A separate effect decision must allow that response. */
+    public record AuthorityDecision(boolean allowed, long policyVersion, boolean receiptOnly) {
+        public AuthorityDecision(boolean allowed, long policyVersion) { this(allowed, policyVersion, false); }
+        public AuthorityDecision {
+            if (policyVersion < 0 || (receiptOnly && allowed)) throw new IllegalArgumentException("Invalid authority decision");
+        }
     }
     @FunctionalInterface public interface SessionCheck {
         /** Hold the shared PM-01 session lock to transaction end. Receipt/policy checks follow this gate. */
@@ -279,6 +294,9 @@ public final class OrganizationCommands {
     public interface Audit {
         void success(Connection c, Actor actor, Action action, Effect effect, long policyVersion, RequestIds ids) throws SQLException;
         void denial(Connection c, Actor actor, Action action, ErrorCode code, long policyVersion, RequestIds ids) throws SQLException;
+    }
+    static final class InvalidReceipt extends SQLException {
+        InvalidReceipt() { super("Invalid organization receipt"); }
     }
     public static final class Precondition extends Exception {
         private final ErrorCode code;

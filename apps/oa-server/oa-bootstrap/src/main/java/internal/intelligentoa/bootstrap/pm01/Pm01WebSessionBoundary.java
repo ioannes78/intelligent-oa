@@ -58,6 +58,29 @@ final class Pm01WebSessionBoundary {
      */
     ServerSession establish(String serverMarker, String issuer, String subject, String sid, String accessToken,
                             Instant sdkAccessDeadline, Instant localDeadline) {
+        return establish(serverMarker, issuer, subject, sid, accessToken, sdkAccessDeadline, localDeadline, null);
+    }
+
+    StepUp prepareStepUp(ServerSession current, String requestedAcr, BooleanSupplier stillCurrent) {
+        var policy = profileMfa.orElseThrow(() -> new Failure(ACCESS_DENIED));
+        if (current == null) throw new Failure(AUTH_REQUIRED);
+        var evidence = authenticate(current, current.marker(), stillCurrent).mfa().orElse(null);
+        // A weak but signed factor event is the baseline. Do not mint a replacement for silent SSO reuse.
+        if (evidence == null || policy.satisfies(evidence)) throw new Failure(ACCESS_DENIED);
+        return new StepUp(current, requestedAcr, evidence.authenticatedAt(), clock.instant());
+    }
+
+    ServerSession establishStepUp(String marker, StepUp attempt, String issuer, String subject, String sid,
+                                  String token, Instant sdkDeadline) {
+        var old = attempt.session();
+        if (!old.issuer().equals(issuer) || !old.subject().equals(subject) || !old.sid().equals(sid)
+                || old.accessToken().equals(token)) throw new Failure(AUTH_REQUIRED);
+        // Elevation is not a login or renewal: preserve the existing OA absolute deadline.
+        return establish(marker, issuer, subject, sid, token, sdkDeadline, old.localExpiry(), attempt);
+    }
+
+    private ServerSession establish(String serverMarker, String issuer, String subject, String sid, String accessToken,
+                                  Instant sdkAccessDeadline, Instant localDeadline, StepUp attempt) {
         Instant started = clock.instant();
         if (!marker(serverMarker) || sdkAccessDeadline == null || localDeadline == null
                 || !started.isBefore(sdkAccessDeadline) || !started.isBefore(localDeadline)) throw new Failure(AUTH_REQUIRED);
@@ -66,6 +89,16 @@ final class Pm01WebSessionBoundary {
         if (verified.expiry().isBefore(browserDeadline)) browserDeadline = verified.expiry();
         var now = clock.instant();
         if (now.isBefore(started) || !now.isBefore(browserDeadline)) throw new Failure(AUTH_REQUIRED);
+        if (attempt != null) {
+            var evidence = verified.mfa().orElse(null);
+            if (evidence == null || !attempt.requestedAcr().equals(evidence.acr())
+                    || !evidence.authenticatedAt().isAfter(attempt.previousAuthentication())
+                    // Keycloak NumericDate has second precision. Allow the current second, never an earlier one.
+                    || evidence.authenticatedAt().getEpochSecond() < attempt.startedAt().getEpochSecond()) {
+                throw new Failure(ACCESS_DENIED);
+            }
+            requireProfileEvidence(verified);
+        }
         return new ServerSession(serverMarker, issuer, subject, sid, accessToken, verified.expiry(), browserDeadline);
     }
 
@@ -136,6 +169,10 @@ final class Pm01WebSessionBoundary {
     private static boolean fresh(ServerSession current, Instant at) {
         return current.localExpiry() != null && current.accessExpiry() != null && at.isBefore(current.localExpiry())
                 && at.isBefore(current.accessExpiry());
+    }
+
+    record StepUp(ServerSession session, String requestedAcr, Instant previousAuthentication, Instant startedAt) {
+        @Override public String toString() { return "PM-01 step-up binding (protected)"; }
     }
 
     /** Server storage only, created after SDK validates callback; no refresh token, roles or business authorization. */

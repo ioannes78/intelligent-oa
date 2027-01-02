@@ -392,6 +392,8 @@ class JdbcOrganizationPolicyTargetsTest {
                     assertEquals("state", a[0]);
                     yield rows.get(index[0]).state();
                 }
+                case "getLong" -> { assertEquals("row_version", a[0]); yield 0L; }
+                case "wasNull" -> false;
                 case "close" -> { openResults--; yield null; }
                 default -> throw new AssertionError("Unexpected JDBC result method " + m.getName());
             });

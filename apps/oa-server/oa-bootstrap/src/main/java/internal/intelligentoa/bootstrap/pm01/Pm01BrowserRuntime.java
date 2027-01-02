@@ -24,6 +24,7 @@ class Pm01BrowserRuntime {
     static final String LOGIN = "/oidc/pm01/login";
     static final String CALLBACK = "/oidc/pm01/callback";
     private static final String PROFILE_MFA = "oa.pm01.web.profile-mfa.";
+    private static final String STEP_UP = "oa.pm01.web.step-up.";
 
     @Bean
     WebSettings pm01BrowserSettings(Environment env, Pm01Configuration.Settings pm01) {
@@ -91,12 +92,41 @@ class Pm01BrowserRuntime {
     }
 
     @Bean
-    FilterRegistrationBean<Filter> pm01BrowserLoginFilter(Pm01BrowserLoginSdk sdk, Pm01ServletWebSessions store, WebSettings web) {
-        return loginFilter(sdk, store, web, Clock.systemUTC());
+    FilterRegistrationBean<Filter> pm01BrowserLoginFilter(Pm01BrowserLoginSdk sdk, Pm01ServletWebSessions store,
+            Pm01WebSessionHttp http, WebSettings web, Environment env) {
+        var acr = stepUpAcr(env, web);
+        if (acr == null) return loginFilter(sdk, store, web, Clock.systemUTC());
+        var stepUp = new Pm01SpringOidcLogin.StepUp(http, store, acr);
+        return loginFilter((issuer, origin, human, attachment) ->
+                Pm01SpringOidcLogin.configure(issuer, origin, human, attachment::attach, stepUp),
+                store, web, Clock.systemUTC(), true);
+    }
+
+    private static String stepUpAcr(Environment env, WebSettings web) {
+        try {
+            String enabled = env.getProperty(STEP_UP + "enabled", "false");
+            if ("false".equals(enabled)) return null;
+            if (!"true".equals(enabled) || !"true".equals(env.getProperty(PROFILE_MFA + "enabled"))
+                    || !"false".equalsIgnoreCase(env.getProperty("server.tomcat.accesslog.enabled", "false"))
+                    || !"false".equalsIgnoreCase(env.getProperty("spring.mvc.log-request-details", "false"))
+                    // Cookie scope is a hostname, not a port. OA's Cookie must never reach Keycloak.
+                    || web.origin().getHost().equalsIgnoreCase(URI.create(web.issuer()).getHost())) throw invalid();
+            var acr = env.getRequiredProperty(STEP_UP + "acr");
+            if (!acr.matches("[A-Za-z0-9][A-Za-z0-9._:-]{0,63}")
+                    || !Set.of(env.getRequiredProperty(PROFILE_MFA + "trusted-acrs").split(",", -1)).contains(acr)) throw invalid();
+            return acr; // Loopback-only origin and issuer already required by the mandatory profile MFA policy.
+        } catch (RuntimeException ignored) {
+            throw new IllegalArgumentException("Invalid PM-01 browser step-up setup");
+        }
     }
 
     static FilterRegistrationBean<Filter> loginFilter(Pm01BrowserLoginSdk sdk, Pm01ServletWebSessions store, WebSettings web,
                                                       Clock clock) {
+        return loginFilter(sdk, store, web, clock, false);
+    }
+
+    private static FilterRegistrationBean<Filter> loginFilter(Pm01BrowserLoginSdk sdk, Pm01ServletWebSessions store,
+            WebSettings web, Clock clock, boolean stepUp) {
         Filter login = Objects.requireNonNull(sdk.configure(web.issuer(), web.origin().toString(), web.humanClientId(),
                 (request, issuer, subject, sid, accessToken, sdkDeadline) -> {
                     if (!web.matches(request) || !web.issuer().equals(issuer)) return false;
@@ -112,6 +142,7 @@ class Pm01BrowserRuntime {
         bean.setName("pm01BrowserLoginFilter");
         bean.setDispatcherTypes(DispatcherType.REQUEST);
         bean.addUrlPatterns(LOGIN, CALLBACK);
+        if (stepUp) bean.addUrlPatterns(Pm01SpringOidcLogin.STEP_UP);
         bean.setAsyncSupported(false);
         return bean;
     }

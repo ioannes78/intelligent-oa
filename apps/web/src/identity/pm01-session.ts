@@ -9,7 +9,7 @@ export interface BrowserSession {
 
 export type Pm01SessionState =
   | { readonly kind: 'signed-out' | 'expired' | 'loading' | 'switching' }
-  | { readonly kind: 'error'; readonly message: string }
+  | { readonly kind: 'error'; readonly message: string; readonly profileDenied?: true }
   | { readonly kind: 'ready'; readonly profile: Pm01Profile; readonly message?: string }
 
 type EndState = 'signed-out' | 'expired'
@@ -145,7 +145,8 @@ function createSession<S extends SameOriginSession>(client: SessionTransport<S>,
       switch (error.code) {
         case 'AUTH_REQUIRED': end('expired'); return
         case 'ACCESS_DENIED':
-          finish({ kind: 'error', message: switching ? '无权切换到该任职，请重新读取可用任职。' : '无权读取个人任职，请联系管理员。' }); return
+          finish(switching ? { kind: 'error', message: '无权切换到该任职，请重新读取可用任职。' }
+            : { kind: 'error', message: '无权读取个人任职，请联系管理员。', profileDenied: true }); return
         case 'CONTEXT_INVALID':
           finish({ kind: 'error', message: '当前任职已失效，请重新读取可用任职。' }); return
         case 'VERSION_CONFLICT':

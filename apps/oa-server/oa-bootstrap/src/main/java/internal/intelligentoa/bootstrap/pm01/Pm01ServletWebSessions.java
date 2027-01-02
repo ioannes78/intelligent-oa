@@ -37,10 +37,34 @@ final class Pm01ServletWebSessions implements Pm01WebSessionHttp.BrowserSessions
             throw new Failure(AUTH_REQUIRED);
         }
         var before = pendingCookieSessionId(request);
-        byte[] bytes = new byte[16]; random.nextBytes(bytes);
-        String marker = HexFormat.of().formatHex(bytes);
-        var candidate = boundary.establish(marker, issuer, subject, sid, accessToken, sdkAccessDeadline, localDeadline);
-        byte[] secret = new byte[32]; random.nextBytes(secret);
+        var candidate = boundary.establish(marker(), issuer, subject, sid, accessToken, sdkAccessDeadline, localDeadline);
+        rotate(request, before, null, candidate);
+    }
+
+    Pm01WebSessionBoundary.StepUp prepareStepUp(HttpServletRequest request, String marker, String csrf, String acr) {
+        var expected = snapshot(request).session();
+        if (!expected.marker().equals(marker) || !csrfVerified(request, expected, csrf)) throw new Failure(AUTH_REQUIRED);
+        return boundary.prepareStepUp(expected, acr, () -> current(request) == expected);
+    }
+
+    void acceptStepUp(HttpServletRequest request, Pm01WebSessionBoundary.StepUp attempt, String issuer, String subject,
+                      String sid, String token, Instant sdkDeadline) {
+        var expected = snapshot(request);
+        if (expected.session() != attempt.session()) throw new Failure(AUTH_REQUIRED);
+        var candidate = boundary.establishStepUp(marker(), attempt, issuer, subject, sid, token, sdkDeadline);
+        rotate(request, expected.rotatedId(), expected, candidate);
+    }
+
+    private String marker() {
+        var bytes = new byte[16];
+        random.nextBytes(bytes);
+        return HexFormat.of().formatHex(bytes);
+    }
+
+    private void rotate(HttpServletRequest request, String before, Entry expected,
+                        Pm01WebSessionBoundary.ServerSession candidate) {
+        var secret = new byte[32];
+        random.nextBytes(secret);
         var csrf = Base64.getUrlEncoder().withoutPadding().encodeToString(secret);
         /* Servlet containers can expose request-specific session facades; a shared single-node lock protects
            rotation/attachment/logout even when synchronized(session) would use different object monitors.
@@ -48,8 +72,8 @@ final class Pm01ServletWebSessions implements Pm01WebSessionHttp.BrowserSessions
         synchronized (this) {
             try {
                 var current = viaCookie(request);
-                if (current == null || !before.equals(current.getId()) || current.getAttribute(KEY) != null
-                        || !clock.instant().isBefore(candidate.localExpiry())) throw new Failure(AUTH_REQUIRED);
+                if (current == null || !before.equals(current.getId()) || current.getAttribute(KEY) != expected
+                        || (expected != null && !fresh(expected)) || !clock.instant().isBefore(candidate.localExpiry())) throw new Failure(AUTH_REQUIRED);
                 var rotated = request.changeSessionId();
                 if (rotated == null || rotated.equals(before) || !rotated.equals(current.getId())) {
                     throw new Failure(AUTH_REQUIRED);

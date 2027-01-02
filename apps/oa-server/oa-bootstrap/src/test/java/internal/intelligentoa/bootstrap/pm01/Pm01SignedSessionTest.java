@@ -412,6 +412,124 @@ final class Pm01SignedSessionTest {
         }
     }
 
+    @Test void stepUpRotatesOnlyAfterFreshSameSessionTwoFactorEvidence() throws Exception {
+        var fixture = new BrowserFixture();
+        var clock = fixture.clock;
+        var weakClaims = claims();
+        weakClaims.put("acr", "1");
+        weakClaims.put("amr", List.of("pwd"));
+        var weak = sign(weakClaims);
+        var stale = fixture.token; // Correct factors but previous auth_time.
+        var highClaims = claims();
+        highClaims.put("auth_time", NOW.plusSeconds(2).getEpochSecond());
+        var high = sign(highClaims);
+        var oneFactorClaims = new HashMap<>(highClaims);
+        oneFactorClaims.put("amr", List.of("pwd"));
+        var oneFactor = sign(oneFactorClaims);
+        var auth = adapter(t -> principal(live()), clock);
+        var boundary = fixture.profileMfaBoundary(auth);
+        var store = new Pm01ServletWebSessions(boundary, clock);
+        var http = new Pm01WebSessionHttp(boundary, store, ORIGIN);
+        var session = new MockHttpSession();
+        complete(store, servletRequest("GET", Pm01SpringOidcLogin.CALLBACK, session), weak);
+        var oldId = session.getId();
+        var metadataPath = Pm01WebSessionHttp.METADATA_PATH;
+        var old = store.metadata(servletRequest("GET", metadataPath, session));
+        var start = servletRequest("POST", Pm01SpringOidcLogin.STEP_UP, session);
+        denied(AUTH_REQUIRED, () -> store.prepareStepUp(start, old.sessionMarker(), "wrong", "synthetic-strong"));
+        var binding = store.prepareStepUp(start, old.sessionMarker(), old.csrfToken(), "synthetic-strong");
+        clock.at = NOW.plusSeconds(2);
+        var callback = servletRequest("GET", Pm01SpringOidcLogin.CALLBACK, session);
+        denied(ErrorCode.ACCESS_DENIED, () -> store.acceptStepUp(callback, binding, ISSUER, "synthetic-person", "synthetic-sid", stale, EXP));
+        denied(ErrorCode.ACCESS_DENIED, () -> store.acceptStepUp(callback, binding, ISSUER, "synthetic-person", "synthetic-sid", oneFactor, EXP));
+        denied(AUTH_REQUIRED, () -> store.acceptStepUp(callback, binding, ISSUER, "synthetic-other", "synthetic-sid", high, EXP));
+        denied(AUTH_REQUIRED, () -> store.acceptStepUp(callback, binding, ISSUER, "synthetic-person", "different-sid", high, EXP));
+        assertEquals(oldId, session.getId());
+        var oldProfile = servletRequest("GET", Pm01WebSessionBoundary.PROFILE_PATH, session);
+        oldProfile.addHeader(Pm01WebSessionBoundary.MARKER_HEADER, old.sessionMarker());
+        assertStatus(403, http.profile(oldProfile), weak);
+        store.acceptStepUp(callback, binding, ISSUER, "synthetic-person", "synthetic-sid", high, EXP);
+        assertNotEquals(oldId, session.getId());
+        assertStatus(401, http.profile(oldProfile), weak);
+        var fresh = store.metadata(servletRequest("GET", metadataPath, session));
+        assertNotEquals(old.sessionMarker(), fresh.sessionMarker());
+        assertNotEquals(old.csrfToken(), fresh.csrfToken());
+        assertEquals(old.expiresAtMs(), fresh.expiresAtMs());
+        var newProfile = servletRequest("GET", Pm01WebSessionBoundary.PROFILE_PATH, session);
+        newProfile.addHeader(Pm01WebSessionBoundary.MARKER_HEADER, fresh.sessionMarker());
+        assertStatus(200, http.profile(newProfile), high);
+        denied(AUTH_REQUIRED, () -> store.acceptStepUp(servletRequest("GET", Pm01SpringOidcLogin.CALLBACK, session),
+                binding, ISSUER, "synthetic-person", "synthetic-sid", high, EXP));
+    }
+
+    @Test void stepUpPostHasFixedDestinationAndMatchedProviderCancellationConsumesOnlyThePendingRequest() throws Exception {
+        var f = new BrowserFixture();
+        var weakClaims = claims();
+        weakClaims.put("acr", "1");
+        weakClaims.put("amr", List.of("pwd"));
+        var weak = sign(weakClaims);
+        var boundary = f.profileMfaBoundary(adapter(t -> principal(live()), f.clock));
+        var store = new Pm01ServletWebSessions(boundary, f.clock);
+        var bridge = new Pm01WebSessionHttp(boundary, store, ORIGIN);
+        var session = new MockHttpSession();
+        var config = Pm01OidcClientCandidate.fromTrustedConfiguration(ISSUER, ORIGIN,
+                ORIGIN + Pm01SpringOidcLogin.CALLBACK, ORIGIN + "/oidc/pm01/signed-out", HUMAN);
+        var filter = Pm01SpringOidcLogin.scoped(Pm01SpringOidcLogin.build(config, f.clock,
+                (r, i, sub, sid, token, deadline) -> fail("must not fall back to ordinary login"),
+                auth -> fail("must not exchange cancellation or replay"),
+                new Pm01SpringOidcLogin.StepUp(bridge, store, "synthetic-strong")));
+        complete(store, servletRequest("GET", Pm01SpringOidcLogin.CALLBACK, session), weak);
+        var originalId = session.getId();
+        var old = store.metadata(servletRequest("GET", Pm01WebSessionHttp.METADATA_PATH, session));
+        var start = servletRequest("POST", Pm01SpringOidcLogin.STEP_UP, session);
+        start.addHeader(Pm01WebSessionBoundary.MARKER_HEADER, old.sessionMarker());
+        start.addHeader(Pm01WebSessionBoundary.CSRF_HEADER, old.csrfToken());
+        start.setQueryString("acr_values=untrusted");
+        assertEquals(400, stepUpResponse(filter, start).getStatus());
+        start.setQueryString(null);
+        start.removeHeader("Origin");
+        assertEquals(400, stepUpResponse(filter, start).getStatus());
+        start.addHeader("Origin", ORIGIN);
+        var started = stepUpResponse(filter, start);
+        assertEquals(204, started.getStatus());
+        assertEquals("no-store", started.getHeader("Cache-Control"));
+        assertNull(started.getHeader("Location"));
+        var target = URI.create(started.getHeader("X-OA-Step-Up-Location"));
+        assertEquals(ISSUER + "/protocol/openid-connect/auth", target.toString().split("\\?", 2)[0]);
+        assertFalse(target.toString().contains(old.csrfToken()));
+        assertFalse(target.toString().contains(old.sessionMarker()));
+        var query = org.springframework.web.util.UriComponentsBuilder.fromUri(target).build().getQueryParams();
+        assertEquals("S256", query.getFirst("code_challenge_method"));
+        assertEquals("synthetic-strong", query.getFirst("acr_values"));
+        assertNotNull(query.getFirst("claims"));
+        assertNotNull(query.getFirst("nonce"));
+        assertFalse(query.containsKey("code_verifier"));
+        var cancel = servletRequest("GET", Pm01SpringOidcLogin.CALLBACK, session);
+        cancel.setParameter("state", "incorrect");
+        cancel.setParameter("error", "access_denied");
+        assertEquals(400, stepUpResponse(filter, cancel).getStatus());
+        cancel.setParameter("state", java.net.URLDecoder.decode(query.getFirst("state"), StandardCharsets.UTF_8));
+        var cancelled = stepUpResponse(filter, cancel);
+        assertEquals(303, cancelled.getStatus());
+        assertEquals("/", cancelled.getHeader("Location"));
+        assertNull(cancelled.getHeader("Set-Cookie"));
+        assertEquals(originalId, session.getId());
+        cancel.removeParameter("error");
+        cancel.setParameter("code", "synthetic-code");
+        assertEquals(400, stepUpResponse(filter, cancel).getStatus());
+        var profile = servletRequest("GET", Pm01WebSessionBoundary.PROFILE_PATH, session);
+        profile.addHeader(Pm01WebSessionBoundary.MARKER_HEADER, old.sessionMarker());
+        assertStatus(403, bridge.profile(profile), weak);
+    }
+
+    private static org.springframework.mock.web.MockHttpServletResponse stepUpResponse(jakarta.servlet.Filter filter,
+            MockHttpServletRequest request) throws Exception {
+        request.setScheme("https"); request.setServerName(URI.create(ORIGIN).getHost()); request.setServerPort(443);
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+        filter.doFilter(request, response, (r, s) -> fail("technical endpoint fell through"));
+        return response;
+    }
+
     @Test void servletLocalLogoutRequiresExactCsrfAndNeverCallsIdpOrInvalidatesAnotherSession() throws Exception {
         var f = new BrowserFixture();
         var store = new Pm01ServletWebSessions(f.boundary, f.clock);

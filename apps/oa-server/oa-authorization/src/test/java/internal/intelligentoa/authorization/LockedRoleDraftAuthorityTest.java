@@ -143,6 +143,41 @@ class LockedRoleDraftAuthorityTest {
         assertDoesNotThrow(() -> gate.prepare(new Db(true, true).connection, AUTH, INPUT));
     }
 
+    @Test void rejectsDelegationAtItsExactExpiryWhileTheLockedProposalAndCapabilityRemainCurrent() throws SQLException {
+        var db = new Db(true, true);
+        var expired = new Window(NOW.minusSeconds(60), NOW);
+        var current = new Window(expired.from(), TO);
+        // Only the independently supplied delegation window changes across these two checks.
+        var evidence = List.of(expired, current).iterator();
+        var gate = new LockedRoleDraftAuthority(sessions, (c, key) -> {
+            assertSame(db.connection, c);
+            assertEquals(NOW, key.checkedAt());
+            var snapshot = verified(key);
+            return new Snapshot(key, snapshot.policyRevision(), DRAFT, snapshot.capability(),
+                    new VerifiedDelegation(snapshot.capability().actor(), id(12), DRAFT, evidence.next()));
+        });
+        assertDenied(() -> gate.prepare(db.connection, AUTH, INPUT));
+        assertEquals(DRAFT, gate.prepare(db.connection, AUTH, INPUT).draft());
+        assertFalse(evidence.hasNext());
+    }
+
+    @Test void currentCapabilityForDraftVersionTwoCannotBorrowDelegationForVersionOne() throws SQLException {
+        var revised = new Draft(new DraftRef(TENANT, DRAFT_ID, 2), Kind.ROLE, DRAFT.code(), DRAFT.actions(),
+                DRAFT.scope(), DRAFT.conditions());
+        var evidence = List.of(DRAFT, revised).iterator();
+        var gate = new LockedRoleDraftAuthority(sessions, (c, key) -> {
+            var snapshot = verified(key, revised);
+            // The authority already resolved a v2 capability; both delegations remain in their active window.
+            return new Snapshot(key, snapshot.policyRevision(), revised, snapshot.capability(),
+                    new VerifiedDelegation(snapshot.capability().actor(), id(12), evidence.next(), ACTIVE));
+        });
+        assertDenied(() -> gate.prepare(new Db(true, true).connection, AUTH, INPUT));
+        var plan = gate.prepare(new Db(true, true).connection, AUTH, INPUT);
+        assertEquals(revised, plan.draft());
+        assertEquals(42, plan.policyRevision());
+        assertFalse(evidence.hasNext());
+    }
+
     private void denies(UnaryOperator<Snapshot> modify) {
         var gate = new LockedRoleDraftAuthority(sessions, (c, key) -> modify.apply(verified(key)));
         assertDenied(() -> gate.prepare(new Db(true, true).connection, AUTH, INPUT));

@@ -116,6 +116,9 @@ final class Pm01MfaEvidencePolicy {
         private final Instant expiresAt;
         private final Instant introspectedAt;
 
+        String acr() { return acr; }
+        Instant authenticatedAt() { return authenticatedAt; }
+
         private VerifiedEvidence(String acr, Set<String> amr, Instant authenticatedAt, Instant expiresAt,
                                  Instant introspectedAt) {
             this.acr = acr;

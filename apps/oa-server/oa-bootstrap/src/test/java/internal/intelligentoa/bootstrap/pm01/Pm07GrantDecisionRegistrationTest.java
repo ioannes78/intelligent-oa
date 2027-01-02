@@ -6,6 +6,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import internal.intelligentoa.authorization.GrantReviewWorkflow.Action;
+import internal.intelligentoa.authorization.Pm07GrantDecisionFixture;
+import internal.intelligentoa.authorization.Pm07GrantDecisionFixture.Case;
+import internal.intelligentoa.authorization.Pm07GrantDecisionFixture.HistoryVisibility;
 import internal.intelligentoa.common.ApiProtocol.ErrorCode;
 import internal.intelligentoa.common.ApiProtocol.Failure;
 import internal.intelligentoa.common.ApiProtocol.RequestIds;
@@ -21,7 +24,10 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.UnsatisfiedDependencyException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.core.env.MapPropertySource;
@@ -90,6 +96,85 @@ class Pm07GrantDecisionRegistrationTest {
                 assertEquals(405, mvc.perform(get(path).secure(true)).andReturn().getResponse().getStatus(), path);
             }
             assertEquals(List.of(Action.APPROVE, Action.REJECT), runtime.actions);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"APPROVE_ONLY, APPROVE", "REJECT_ONLY, REJECT"})
+    void composedDecisionUsesOnlyThePublishedActionAndProjectsTheCommittedReference(Case scenario, Action allowed) throws Exception {
+        try (var context = policyContext(scenario)) {
+            var boundary = context.getBean(Pm07GrantDecisionFixture.class);
+            var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+            var denied = allowed == Action.APPROVE ? Action.REJECT : Action.APPROVE;
+            verifyError(mvc.perform(decision(denied, 1)).andReturn().getResponse(), ACCESS_DENIED);
+            assertEquals(List.of("appointment", "membership", "policy:" + denied.code(), "rollback"), boundary.takeEvents());
+            assertNull(boundary.committedDecision());
+
+            var approvedOrRejected = mvc.perform(decision(allowed, 0)
+                    .header("X-Tenant-Id", "spoofed-tenant").header("X-Appointment-Id", "spoofed-appointment")
+                    .header("X-Trace-Id", "spoofed-trace")).andReturn().getResponse();
+            var recorded = boundary.committedDecision();
+            assertNotNull(recorded);
+            verifyDecision(approvedOrRejected, recorded.id());
+            assertEquals(allowed, recorded.action());
+            assertEquals(List.of("appointment", "membership", "policy:" + allowed.code(), "history", "reason",
+                    "appointment", "membership", "policy:" + allowed.code(), "history", "reason",
+                    "decision", "receipt", "audit", "commit"), boundary.takeEvents());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ORGANIZATION_ADMIN, ACCESS_DENIED", "REQUESTER, ACCESS_DENIED", "EXPLICIT_DENY, ACCESS_DENIED",
+            "APPOINTMENT_ENDS, CONTEXT_INVALID"})
+    void composedRejectionFailsSafelyWhenCurrentAuthorityIsNotComplete(Case scenario, ErrorCode code) throws Exception {
+        try (var context = policyContext(scenario)) {
+            var boundary = context.getBean(Pm07GrantDecisionFixture.class);
+            var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+            // A stale precondition must not reveal a version to an unauthorized caller. Use a pending precondition
+            // for the last case so the second current-appointment read is reached.
+            var response = mvc.perform(decision(Action.REJECT, scenario == Case.APPOINTMENT_ENDS ? 0 : 1))
+                    .andReturn().getResponse();
+            verifyError(response, code);
+            assertNull(boundary.committedDecision());
+            assertEquals(switch (scenario) {
+                case REQUESTER -> List.of("appointment", "rollback");
+                case APPOINTMENT_ENDS -> List.of("appointment", "membership", "policy:grant.reject", "history", "reason",
+                        "appointment", "rollback");
+                default -> List.of("appointment", "membership", "policy:grant.reject", "rollback");
+            }, boundary.takeEvents());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"APPROVE_ONLY, APPROVE, EXACT, VERSION_CONFLICT", "REJECT_ONLY, REJECT, EXACT, VERSION_CONFLICT",
+            "APPROVE_ONLY, APPROVE, MISSING, ACCESS_DENIED", "REJECT_ONLY, REJECT, MISSING, ACCESS_DENIED",
+            "APPROVE_ONLY, APPROVE, WRONG_HISTORY, ACCESS_DENIED", "REJECT_ONLY, REJECT, WRONG_HISTORY, ACCESS_DENIED",
+            "APPROVE_ONLY, APPROVE, EXPIRED, ACCESS_DENIED", "REJECT_ONLY, REJECT, EXPIRED, ACCESS_DENIED"})
+    void composedPriorDecisionRequiresIndependentExactCurrentVisibility(Case scenario, Action action,
+            HistoryVisibility visibility, ErrorCode expected) throws Exception {
+        try (var context = policyContext(scenario, visibility)) {
+            var boundary = context.getBean(Pm07GrantDecisionFixture.class);
+            var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+            // Neither resubmitting the original precondition nor supplying the stored sequence can replay.
+            for (long version : List.of(0L, 1L)) {
+                var response = mvc.perform(decision(action, version)).andReturn().getResponse();
+                verifyError(response, expected);
+                assertNull(response.getHeader("ETag"));
+                assertNull(response.getHeader("Location"));
+                var body = JSON.readTree(response.getContentAsByteArray());
+                assertEquals("synthetic-request", body.get("requestId").stringValue());
+                assertDoesNotThrow(() -> UUID.fromString(body.get("traceId").stringValue()));
+                var error = body.get("error");
+                assertEquals(Set.of("code", "safeMessage", "retryable"), Set.copyOf(error.propertyNames()));
+                assertEquals(expected == VERSION_CONFLICT ? "版本已变化，请刷新。" : "无权执行此操作。",
+                        error.get("safeMessage").stringValue());
+                assertEquals(JSON.readTree("false"), error.get("retryable"));
+                assertFalse(body.toString().contains(REQUEST.toString()));
+                assertFalse(body.toString().contains(Pm07GrantDecisionFixture.PRIOR_DECISION.toString()));
+                assertEquals(List.of("appointment", "membership", "policy:" + action.code(), "history", "visibility", "rollback"),
+                        boundary.takeEvents());
+                assertNull(boundary.committedDecision());
+            }
         }
     }
 
@@ -163,6 +248,25 @@ class Pm07GrantDecisionRegistrationTest {
                 .header("X-Request-Id", "synthetic-request");
     }
 
+    private static MockHttpServletRequestBuilder decision(Action action, long version) {
+        return switch (action) {
+            case APPROVE -> write(APPROVE, "{\"expectedRowVersion\":" + version + "}");
+            case REJECT -> write(REJECT, REJECT_BODY).header("If-Match", "\"" + version + "\"");
+            default -> throw new AssertionError(action);
+        };
+    }
+
+    private static AnnotationConfigWebApplicationContext policyContext(Case scenario) {
+        return policyContext(scenario, HistoryVisibility.NO_HISTORY);
+    }
+
+    private static AnnotationConfigWebApplicationContext policyContext(Case scenario, HistoryVisibility visibility) {
+        var context = context(Map.of(ENABLED, "true", "test.pm07.case", scenario.name(), "test.pm07.history", visibility.name()),
+                BearerConfiguration.class, PolicyConfiguration.class);
+        context.refresh();
+        return context;
+    }
+
     private static AnnotationConfigWebApplicationContext context(Map<String, Object> properties, Class<?>... beans) {
         var context = new AnnotationConfigWebApplicationContext();
         context.setServletContext(new MockServletContext());
@@ -195,6 +299,14 @@ class Pm07GrantDecisionRegistrationTest {
 
     static class RuntimeConfiguration {
         @Bean(Pm07GrantDecisionRuntime.BEAN_NAME) RecordingRuntime runtime() { return new RecordingRuntime(); }
+    }
+
+    static class PolicyConfiguration {
+        @Bean(Pm07GrantDecisionRuntime.BEAN_NAME)
+        Pm07GrantDecisionFixture policy(@Value("${test.pm07.case}") Case scenario,
+                                       @Value("${test.pm07.history}") HistoryVisibility visibility) {
+            return new Pm07GrantDecisionFixture(scenario, visibility, ISSUER, REASON);
+        }
     }
 
     static class UnrelatedConfiguration {

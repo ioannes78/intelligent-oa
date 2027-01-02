@@ -2,6 +2,7 @@ package internal.intelligentoa.organization;
 
 import internal.intelligentoa.organization.OrganizationCommands.Action;
 import internal.intelligentoa.organization.OrganizationCommands.Effect;
+import internal.intelligentoa.organization.OrganizationCommands.InvalidReceipt;
 import internal.intelligentoa.organization.OrganizationCommands.Receipt;
 import internal.intelligentoa.organization.OrganizationCommands.ReceiptKey;
 import java.sql.Connection;
@@ -33,11 +34,11 @@ public final class JdbcOrganizationReceipts {
                 byte[] digest = rows.getBytes(2);
                 UUID resource = rows.getObject(3, UUID.class);
                 long version = rows.getLong(4);
-                if (rows.wasNull() || rows.next() || resource == null) throw new SQLException("Invalid organization receipt row");
+                if (rows.wasNull() || rows.next() || resource == null) throw new InvalidReceipt();
                 try {
                     return new Receipt(action, digest, new Effect(resource, version));
                 } catch (IllegalArgumentException corrupt) {
-                    throw new SQLException("Invalid organization receipt value", corrupt);
+                    throw new InvalidReceipt();
                 }
             }
         }
@@ -56,7 +57,7 @@ public final class JdbcOrganizationReceipts {
 
     private static Action parseAction(String code) throws SQLException {
         for (Action action : Action.values()) if (action.code().equals(code)) return action;
-        throw new SQLException("Unknown organization receipt action");
+        throw new InvalidReceipt();
     }
 
     private static void bind(PreparedStatement stmt, ReceiptKey key) throws SQLException {

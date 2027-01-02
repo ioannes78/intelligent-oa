@@ -32,6 +32,9 @@ final class AuditAccessTest {
     private static final SyntheticAuthenticatedSession SESSION = new SyntheticAuthenticatedSession(
             new VerifiedHuman("https://audit-issuer.example.invalid", "synthetic-human"), id(2));
     private static final Current CURRENT = new Current(id(1), id(2), id(3), id(4), id(5), id(6), 1, 2, 3);
+    private static final UUID OTHER_TENANT = id(70);
+    private static final SyntheticAuthenticatedSession OTHER_TENANT_SESSION = new SyntheticAuthenticatedSession(
+            new VerifiedHuman("https://another-audit-issuer.example.invalid", SESSION.human().subject()), SESSION.key());
     private static final UUID APPROVAL = id(7);
     private static final ScopedRow A = new ScopedRow(id(1), id(6), id(8), "grant.activate", ALLOW, AT.minusSeconds(60));
     private static final ScopedRow B = new ScopedRow(id(1), id(6), id(9), "grant.revoke", ALLOW, AT.minusSeconds(12));
@@ -64,6 +67,41 @@ final class AuditAccessTest {
         assertEquals(2, f.events.stream().filter("rows"::equals).count());
         f.ticks = Duration.ofSeconds(10).toNanos();
         deny(INVALID_REQUEST, () -> f.read(SESSION, CRITERIA, 1, handle));
+    }
+
+    @Test void continuationRequiresOriginalSelectionEvenWithAnExactGrantInTheNewContext() {
+        var f = new Fixture();
+        var first = new ScopedRow(CURRENT.tenant(), CURRENT.company(), A.id(), A.action(), ALLOW, CRITERIA.from());
+        var second = new ScopedRow(CURRENT.tenant(), CURRENT.company(), B.id(), B.action(), ALLOW, CRITERIA.from());
+        f.records = List.of(first, second);
+        var page = f.read(SESSION, CRITERIA, 1, null);
+        assertEquals(List.of(new Entry(first.id(), first.action(), ALLOW, first.occurredAt())), page.entries());
+        var cursor = page.nextCursor();
+        assertTrue(AuditPageHandles.valid(cursor));
+
+        // Isolate each binding field, keeping the other IDs, epochs and the release identical.
+        var anotherAppointment = new Current(CURRENT.tenant(), CURRENT.session(), CURRENT.account(), CURRENT.person(),
+                id(71), CURRENT.company(), CURRENT.contextVersion(), CURRENT.accountEpoch(), CURRENT.tenantEpoch());
+        var anotherCompany = new Current(CURRENT.tenant(), CURRENT.session(), CURRENT.account(), CURRENT.person(),
+                CURRENT.appointment(), id(72), CURRENT.contextVersion(), CURRENT.accountEpoch(), CURRENT.tenantEpoch());
+        var anotherTenant = new Current(OTHER_TENANT, CURRENT.session(), CURRENT.account(), CURRENT.person(),
+                CURRENT.appointment(), CURRENT.company(), CURRENT.contextVersion(), CURRENT.accountEpoch(), CURRENT.tenantEpoch());
+        for (var changed : List.of(anotherAppointment, anotherCompany, anotherTenant)) {
+            f.current = changed;
+            var who = changed.tenant().equals(OTHER_TENANT) ? OTHER_TENANT_SESSION : SESSION;
+            f.events.clear();
+            deny(INVALID_REQUEST, () -> f.read(who, CRITERIA, 1, cursor));
+            assertEquals(List.of("current", "READ", "rollback"), f.events, changed::toString);
+        }
+
+        f.current = CURRENT;
+        f.records = List.of(second);
+        f.events.clear();
+        var next = f.read(SESSION, CRITERIA, 1, cursor);
+        assertEquals(new Key(first.occurredAt(), first.id()), f.lastAfter);
+        assertEquals(List.of(new Entry(second.id(), second.action(), ALLOW, second.occurredAt())), next.entries());
+        assertNull(next.nextCursor());
+        assertEquals(List.of("current", "READ", "rows", "commit"), f.events);
     }
 
     @Test void cursorBindsEffectiveAuthorizationWindowEvenWhenReleaseIdIsUnchanged() {
@@ -357,11 +395,14 @@ final class AuditAccessTest {
                      @Override public UUID key(SyntheticAuthenticatedSession verified) { return verified.key(); }
                      @Override public UUID tenantFor(SyntheticAuthenticatedSession verified) {
                          assertTrue(auto, "map verified issuer before borrowing the transaction");
-                         return SESSION.human().issuer().equals(verified.human().issuer()) ? CURRENT.tenant() : null;
+                         if (SESSION.human().issuer().equals(verified.human().issuer())) return CURRENT.tenant();
+                         return OTHER_TENANT_SESSION.human().issuer().equals(verified.human().issuer()) ? OTHER_TENANT : null;
                      }
                      @Override public Selected readLocked(Connection conn, SyntheticAuthenticatedSession verified, UUID tenant) {
-                         same(conn); events.add("current"); assertEquals(CURRENT.tenant(), tenant);
-                         if (!SESSION.equals(verified) || current == null) return null;
+                         same(conn); events.add("current");
+                         var expected = OTHER_TENANT.equals(tenant) ? OTHER_TENANT_SESSION : SESSION;
+                         if (!expected.equals(verified) || current == null) return null;
+                         assertEquals(current.tenant(), tenant);
                          return new Selected(current.tenant(), current.session(), current.account(), current.person(),
                                  current.appointment(), current.company(), current.contextVersion(), current.accountEpoch(), current.tenantEpoch(), AT);
                      }
@@ -403,7 +444,7 @@ final class AuditAccessTest {
 
         @Override public Grant find(Connection conn, Target target, Instant at) {
             same(conn); events.add(target.action().name());
-            assertEquals(CURRENT, target.context()); assertEquals(CRITERIA.scope(), target.criteria().scope());
+            assertEquals(current, target.context()); assertEquals(CRITERIA.scope(), target.criteria().scope());
             assertEquals(AuditAccess.PROJECTION, target.fields()); assertEquals(AT, at);
             boolean reading = target.action() == Action.READ;
             return new Grant(target, "R19", reading ? readVersion : id(21), true, reading ? readDenied : exportDenied,

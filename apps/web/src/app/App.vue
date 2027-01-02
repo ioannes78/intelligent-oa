@@ -16,7 +16,8 @@ const session = createPm01PageSession(import.meta.env.VITE_PM01_WEB_SESSION_ENAB
   choice.value = null
   state.value = next
   if (next.kind === 'expired' && panel.value?.contains(document.activeElement)) focusStatus()
-}, directoryEnabled ? { notify: next => { directory.value = next } } : undefined)
+}, directoryEnabled ? { notify: next => { directory.value = next } } : undefined,
+import.meta.env.VITE_PM01_STEP_UP_ISSUER)
 const state = shallowRef<Pm01PageState>(session.state)
 
 const ready = computed(() => state.value.kind === 'ready' ? state.value : null)
@@ -32,6 +33,7 @@ const chosen = computed(() => {
 })
 const sessionControls = computed(() => state.value.kind === 'ready' || state.value.kind === 'error')
 const mayLogIn = computed(() => canBeginPm01Login(state.value))
+const mayStepUp = computed(() => state.value.kind === 'error' && session.canStepUp())
 const directoryMessage = computed(() => {
   const current = directory.value
   switch (current.kind) {
@@ -50,6 +52,7 @@ const statusText = computed(() => {
     case 'signed-out': return '本页未确认登录，请通过可信入口登录。'
     case 'metadata-error': return '暂时无法核对本页会话，请通过可信入口登录。'
     case 'redirecting': return '正在前往可信登录入口。'
+    case 'step-up-pending': return '正在前往身份提供方进行额外验证。'
     case 'expired': return '本页会话已失效，请重新登录。'
     case 'loading': return '正在从服务端读取任职信息。'
     case 'switching': return '正在提交任职选择并等待服务端复核。'
@@ -151,6 +154,7 @@ onBeforeUnmount(() => {
         <button v-if="mayLogIn" type="button" class="primary" @click="beginSignIn">
           {{ state.kind === 'expired' ? '重新登录' : '通过可信入口登录' }}
         </button>
+        <button v-if="mayStepUp" type="button" class="primary" @click="session.beginStepUp()">前往身份提供方补做验证</button>
         <button v-if="sessionControls" type="button" @click="refreshProfile">刷新任职</button>
         <button v-if="sessionControls" type="button" :aria-describedby="`${id}-end-help`" @click="logoutFromUi">注销本地会话</button>
       </div>

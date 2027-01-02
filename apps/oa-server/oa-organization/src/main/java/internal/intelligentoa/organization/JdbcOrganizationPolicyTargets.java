@@ -21,12 +21,12 @@ public final class JdbcOrganizationPolicyTargets {
     private static final String PERSONNEL_PURPOSE = "PM-05";
     private static final String COMPANY = """
             select c.tenant_id, c.id, c.id as company_id, null::uuid as department_id,
-                   null::uuid as person_id, c.parent_id, c.state
+                   null::uuid as person_id, c.parent_id, c.state, c.row_version
             from iam.company c where c.tenant_id = ? and c.tenant_id = iam.current_tenant() and c.id = ? limit 2
             """;
     private static final String DEPARTMENT = """
             select d.tenant_id, d.id, d.company_id, d.id as department_id,
-                   null::uuid as person_id, d.parent_id, d.state
+                   null::uuid as person_id, d.parent_id, d.state, d.row_version
             from iam.department d join iam.company c on (c.tenant_id, c.id) = (d.tenant_id, d.company_id)
             where d.tenant_id = ? and d.tenant_id = iam.current_tenant() and d.id = ? and c.state = 'ACTIVE' limit 2
             """;
@@ -97,6 +97,20 @@ public final class JdbcOrganizationPolicyTargets {
         };
     }
 
+    /** Candidate for policy evaluation only. A disabled row can never authorize a fresh write. */
+    Deactivation resolveDeactivation(Connection c, Actor actor, DeactivateOrg request, UUID selectedCompany)
+            throws SQLException {
+        Row row = org(c, actor, request.kind(), request.target());
+        if (row == null || !row.company().equals(selectedCompany)) return new Deactivation(null, false);
+        // DeactivateOrg already bounds the expected version to MAX_VERSION - 1.
+        boolean receiptOnly = !row.active() && row.version() == request.version() + 1;
+        if (!row.active() && !receiptOnly) return new Deactivation(null, false);
+        return new Deactivation(new OrganizationCommandAuthority.Command(Action.ORG_DEACTIVATE, ORG_PURPOSE,
+                classifiedTarget(c, actor, "org", row, Set.of("state")), NoDestination.INSTANCE), receiptOnly);
+    }
+
+    record Deactivation(OrganizationCommandAuthority.Command command, boolean receiptOnly) {}
+
     private OrganizationCommandAuthority.Command createDepartment(Connection c, Actor actor, CreateOrg cmd,
                                                                    long revision, Instant now) throws SQLException {
         if (cmd.kind() != OrganizationTree.Kind.DEPARTMENT || !OrganizationDirectory.id(cmd.company())
@@ -146,7 +160,10 @@ public final class JdbcOrganizationPolicyTargets {
     }
 
     private Target target(Connection c, Actor actor, String kind, Row row, Set<String> fields) throws SQLException {
-        if (row == null || !row.active()) return null;
+        return row == null || !row.active() ? null : classifiedTarget(c, actor, kind, row, fields);
+    }
+
+    private Target classifiedTarget(Connection c, Actor actor, String kind, Row row, Set<String> fields) throws SQLException {
         String directoryKind = "appointment".equals(kind) ? kind : row.department() == null ? "company" : "department";
         Level level = classification.level(c, actor, directoryKind, row.id());
         return level == null ? null : new Target(actor.tenant(), row.id(), kind, row.company(), row.department(),
@@ -190,12 +207,17 @@ public final class JdbcOrganizationPolicyTargets {
         };
         if (!shapeMatches || id.equals(parent) || !("ACTIVE".equals(state)
                 || (shape == Shape.APPOINTMENT ? "ENDED".equals(state) : "DISABLED".equals(state)))) throw malformed();
-        return new Row(id, company, department, person, parent, "ACTIVE".equals(state));
+        long version = 0;
+        if (shape != Shape.APPOINTMENT) {
+            version = rows.getLong("row_version");
+            if (rows.wasNull() || version < 0) throw malformed();
+        }
+        return new Row(id, company, department, person, parent, "ACTIVE".equals(state), version);
     }
 
     private static SQLException malformed() { return new SQLException("Invalid organization policy target result"); }
     private enum Shape { COMPANY, DEPARTMENT, APPOINTMENT }
-    private record Row(UUID id, UUID company, UUID department, UUID person, UUID parent, boolean active) {}
+    private record Row(UUID id, UUID company, UUID department, UUID person, UUID parent, boolean active, long version) {}
 
     /** Evidence for a policy scope, not an ID allocated for the future department. */
     public record CreationScope(Actor actor, UUID id, UUID company, UUID parent, long policyRevision,

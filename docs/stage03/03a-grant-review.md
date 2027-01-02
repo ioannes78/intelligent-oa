@@ -17,16 +17,16 @@
 - [决策资格适配](../../apps/oa-server/oa-authorization/src/main/java/internal/intelligentoa/authorization/LockedGrantReviewAuthority.java) 在借用的同一租户事务内，按人和任职核同公司 S2、精确上游提案、发布的审核角色及动作版本、目标角色版、独立的决策委托和完整拒绝。委托必须绑定同一主体、提案、动作和目标版，核准人不是执行本次决策的自然人；批准发放另须受益人当前合格、目标版当前发布且委托涵盖全部拟授权窗口。历史发布与历史人员归属不能支持新发放，仅可支撑核准的撤回授权或拒绝流程。
 - 缺事实或显式拒绝不读决定历史；已有历史须另核当前可见性修订和半开时间窗，才可能返回版本冲突。合法待决只生成内存计划，不写日志、收据、理由或关键审计，不发放或撤销权限，也不把决定权当作历史查询权。当前端口没有治理持久实现；V008 只是历史事实，不作为独立委托、原审批有效性或权限来源。真实接线前仍须签核上游请求、发布、委托、理由/可见性、幂等与审计，验证事务内原子性、时限与相同围栏覆盖。[合成测试](../../apps/oa-server/oa-authorization/src/test/java/internal/intelligentoa/authorization/LockedGrantReviewAuthorityTest.java) 没有执行 SQL。
 
-### PM-07 新决定事务候选（未注册）
+### PM-07 新决定事务候选（无正式运行接线）
 
-[事务组合](../../apps/oa-server/oa-authorization/src/main/java/internal/intelligentoa/authorization/GrantReviewDecisionTransaction.java) 按围栏、租户、当前选岗顺序持锁，读取 V008 请求与 V009 精确提案；同一事务再次读取数据库时钟并复核人、决定资格、理由及版本。只在确认新决定时追加 V008 序号 1；随后同连接要求精确收据和一条关键审计，否则回滚。保护理由只用可信引用，关键审计不携带理由原文或引用；不查老收据、不重放、不执行授予或撤销。当前无理由、审批治理、收据和关键审计的真实实现或获准运行角色；[JDBC 代理回归](../../apps/oa-server/oa-authorization/src/test/java/internal/intelligentoa/authorization/GrantReviewDecisionTransactionTest.java) 不代替真库写事务或独立拒绝审计。
+[事务组合](../../apps/oa-server/oa-authorization/src/main/java/internal/intelligentoa/authorization/GrantReviewDecisionTransaction.java) 按围栏、租户、当前选岗顺序持锁，读取 V008 请求与 V009 精确提案；同一事务再次读取数据库时钟并复核人、决定资格、理由及版本。只在确认新决定时追加 V008 序号 1；随后同连接要求精确收据和一条关键审计，否则回滚。保护理由只用可信引用，关键审计不携带理由原文或引用；不查老收据、不重放、不执行授予或撤销。当前无理由、审批治理、收据和关键审计的真实实现或获准运行角色；[JDBC 代理回归](../../apps/oa-server/oa-authorization/src/test/java/internal/intelligentoa/authorization/GrantReviewDecisionTransactionTest.java)、[新决定的合成接线](03a-decision-audit-boundary-verification.md#L5-L9)和[已有决定的可见性验证](03a-queue-and-history-verification.md)均不代替真库写事务、真实可见性来源或独立拒绝审计。
 
 ## PM-08 版本化授权与 TX-01 候选（未启用）
 
 - [V009](../../db/oa/V009__stage03a_versioned_grant_facts.sql) 只表示同公司 S2 人类任职授权。先固定确切提案条款再作决定；发放须连接 V008 序号 2 执行凭证，产生 `ACTIVE` 版本 0；撤销仅从版本 0 转至 `REVOKED` 版本 1，保留原批准、任职与时窗，不受受益人离任或授权已过期阻碍。全表 FORCE RLS、仅迁移所有者可访问，不改 PM-01 V004。角色发布版 UUID 是待核实引用，不证明已发布；原始所有者 SQL 本身不能保证 TX-01。
 - [事务编排](../../apps/oa-server/oa-authorization/src/main/java/internal/intelligentoa/authorization/GrantExecution.java) 与 [JDBC 事实适配](../../apps/oa-server/oa-authorization/src/main/java/internal/intelligentoa/authorization/JdbcVersionedGrantStore.java) 先拿租户围栏及租户行锁，再验当前人类会话、确切提案与审批、动作及委托。成功时在一条绑定租户的连接上追加执行凭证、授予 CAS、递增租户 epoch、追加关键审计、写入本地 Outbox 及幂等收据；任一步未确认恰写一行或抛错即回滚。租户 epoch 候选上使旧选岗失效，不宣称缓存和撤权链路已验。收据按租户、账号、任职和键隔离；匹配原指令与日志后还须重新鉴权和核验结果可见性，不二次写入。
 - [当前人类会话适配](../../apps/oa-server/oa-authorization/src/main/java/internal/intelligentoa/authorization/JdbcGrantHumanSession.java) 复用 PM-01 已认证人类类型和服务器 issuer→租户白名单，独立于动作授权证据；在事务内读取真实选岗、主体和 epoch。这个适配只支持持有围栏的候选事务，尚未接任何 HTTP 或运行角色。
-- 权威事实的持久读取、受控理由原文服务、独立拒绝审计和 Outbox 提供者尚未装配；无运行权限、HTTP 或事件发布。不定义未经确认的 TX-01 事件。V008、V009 及其[批准日志](../../db/verification/stage03a_grant_approval_journal.sql)和[授权事实](../../db/verification/stage03a_versioned_grant_facts.sql)回滚验证器已随[独立 PostgreSQL 批次](03a-db-verification-result.md)通过；双连接与服务联调未运行。
+- 权威事实的持久读取、受控理由原文服务、独立拒绝审计和 Outbox 提供者尚未装配；无运行权限、HTTP 或事件发布。不定义未经确认的 TX-01 事件。V008、V009 及其[批准日志](../../db/verification/stage03a_grant_approval_journal.sql)和[授权事实](../../db/verification/stage03a_versioned_grant_facts.sql)回滚验证器已随[独立 PostgreSQL 批次](03a-db-verification-result.md)通过；[合成双连接 JDBC 批次](03a-grant-execution-and-denial-transactions.md)已验执行日志、授权 CAS、epoch、关键审计和收据提交及审计冲突回滚；真实服务、治理、理由与 Outbox 仍未联调。
 
 ## PM-08 执行收据、理由绑定和关键审计（未启用）
 
