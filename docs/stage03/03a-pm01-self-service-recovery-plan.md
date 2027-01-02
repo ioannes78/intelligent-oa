@@ -4,7 +4,7 @@
 
 ## Cloud 合成续测
 
-在已验证的回环隔离中，Keycloak 26.8.4 的受信发信和两个证书拒绝对照通过。原生 60 秒发信窗口已按并发、邮箱别名、窗口内重试与到期后投递取证。独立试验 realm 的原生改密还验证了目标旧 IdP 会话失效、替换会话和其他账号保留、原 MFA 保留及已使用链接拒绝。见 [复跑文档](../../evidence/stage03a-cloud/reproduction/PM-01-recovery/README.md)。OA 旧 Cookie 到期前失效、真实 Chrome 页面和整项 QA 仍需分别验证。
+在已验证的回环隔离中，Keycloak 26.8.4 的受信发信和两个证书拒绝对照通过。原生 60 秒发信窗口已按并发、邮箱别名、窗口内重试与到期后投递取证。独立试验 realm 的原生改密还验证了目标旧 IdP 会话失效、替换会话和其他账号保留、原 MFA 保留及已使用链接拒绝。另用未消费的合成链接自然等待 302 秒，Keycloak 返回原生过期提示且没有呈现改密表单。见 [复跑文档](../../evidence/stage03a-cloud/reproduction/PM-01-recovery/README.md)。OA 旧 Cookie 到期前失效、真实 Chrome 页面和整项 QA 仍需分别验证。
 
 ## 开跑前一次确认
 

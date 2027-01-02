@@ -21,4 +21,4 @@ python3 -B -m unittest discover -s evidence/stage03a-cloud/reproduction/PM-01-re
 
 [限频探针](cooldown_slice.py) 与 [60 秒 realm 配置](realm_fixture.py) 已在单节点 Keycloak 26.8.4 的合成隔离实例联测。未知和停用账号返回相同的通用成功提示且未连接 SMTP；同一账号用户名和邮箱别名并发只发一封。超过默认 30 秒且仍在 60 秒窗口内的请求无 SMTP 连接，窗口结束后恢复一次投递，两封实际邮件均通过链接结构校验，捕获器拒收次数为零。
 
-[定向撤销候选](../../../../qa/integration/keycloak-recovery/README.md) 只用于可丢弃的独立 realm。[原生恢复探针](reset_slice.py) 已在合成 Keycloak 实测：旧密码被拒，改密后的新登录仍要求 OTP；未到期的目标旧 IdP 会话返回 401，新会话和另一个账号仍返回 200；已使用链接未再显示改密表单。Chrome 恢复页面、OA 旧 Cookie 拒绝和人工 IdP 定向撤销分别取证。
+[定向撤销候选](../../../../qa/integration/keycloak-recovery/README.md) 只用于可丢弃的独立 realm。[原生恢复探针](reset_slice.py) 已在合成 Keycloak 实测：旧密码被拒，改密后的新登录仍要求 OTP；未到期的目标旧 IdP 会话返回 401，新会话和另一个账号仍返回 200；已使用链接未再显示改密表单。独立的未使用链接在自然等待 302 秒后显示原生过期提示，没有改密表单。Chrome 恢复页面、OA 旧 Cookie 拒绝和人工 IdP 定向撤销分别取证。
