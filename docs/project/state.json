@@ -254,6 +254,8 @@
     "cloud_parallel_offline_build": "PASS; MAVEN 19/19, JAVA 479 PASS AND 3 SKIPPED, WEB 56/56, DEFAULT AND OPT-IN WEB BUILDS",
     "pm01_oa_step_up": "DEFAULT-OFF; TARGETED JAVA 99 PASS AND 1 LIVE TEST SKIPPED; WEB 61/61; DEFAULT AND OPT-IN WEB BUILDS PASS; BROWSER NOT-RUN",
     "pm01_oa_step_up_native": "PASS-LIMITED; 10/10 TRUSTED LOOPBACK HTTPS GROUPS; PROVIDER DENIAL AND BAD OTP DO NOT ELEVATE; CORRECT OTP REPLACES COOKIE; OLD COOKIE 401; CLEANUP PASS; BROWSER NOT-RUN",
+    "pm01_cloud_chrome_four_groups": "PASS-LIMITED; FOUR REAL CHROME GROUPS ACROSS CANDIDATES; SAME-SHA BATCH NOT-RUN; PRODUCT QA NOT-RUN",
+    "pm01_cloud_chrome_handoff": "docs/stage03/03a-pm01-cloud-chrome-results.md",
     "pm01_oa_step_up_evidence": "docs/stage03/03a-pm01-oa-step-up-result.md",
     "stage03a_parallel_preflight_evidence": "docs/stage03/03a-parallel-preflight.md",
     "pm01_browser_host": "NOT-RUN; LOCAL USER NAMESPACES NOT AVAILABLE; NO SANDBOX OR TLS BYPASS; APPROVED HOST REQUIRED",
@@ -307,7 +309,7 @@
     "compose": "PASS-STATIC-ONLY",
     "full_compose": "NOT-RUN"
   },
-  "next": "不等 Chrome，推进 PM-07 隔离合成决定：接独立决定授权、当前可见性、受控理由与最小写角色，验证决定、真实收据和关键审计同事务提交及事务失败回滚。PM-04 和 PM-55 只读合成切片不重复。换端并行：在获准 Chrome 宿主先核验沙箱并执行已备浏览器探针；同宿主单独验证恢复专用回环 SMTP 出站、真实发信和证书负例，再接恢复策略与第 4 组浏览器；导出排队/生成/领取、独立锚和持久拒绝各自推进。不放行正式入口；22 项整项验收仍 NOT-RUN，C-OCI-01 不变。",
+  "next": "不等 Chrome，推进 PM-07 隔离合成决定：接独立决定授权、当前可见性、受控理由与最小写角色，验证决定、真实收据和关键审计同事务提交及事务失败回滚。PM-04 和 PM-55 只读合成切片不重复。换端并行：在获准的隔离宿主锁定同一候选，安排 PM-01 四组 Chrome 整批复跑，独立保留定向撤销和恢复证据；导出排队/生成/领取、独立锚和持久拒绝各自推进。不放行正式入口；22 项整项验收仍 NOT-RUN，C-OCI-01 不变。",
   "authorization": "个人独立开发。本地开发和隔离联测按项目所有者直接指令推进，企业签核或私有工单从开发前置中移除。继续使用合成数据和回环环境，保留既有宿主安全、远端写入和发布限制。",
   "knowledge_recovery": {
     "frozen_documents": 20,
