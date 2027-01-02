@@ -77,7 +77,8 @@ export function createPm01WebSessionClient(fetcher: typeof fetch = browserFetch)
           method: 'POST', headers: { 'X-OA-Web-Session': binding.sessionMarker, 'X-CSRF-TOKEN': binding.csrfToken },
           signal, mode: 'same-origin', credentials: 'same-origin', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
         })
-        if (signal.aborted || !expectedResponse(response, url) || response.status !== 204 || response.body !== null) return
+        if (signal.aborted || !expectedResponse(response, url) || response.status !== 204
+          || !(await hasNoBody(response, signal)) || signal.aborted) return
         const value = response.headers.get('X-OA-Step-Up-Location')
         if (!value || value.length > 4096 || !value.startsWith(`${issuer}/protocol/openid-connect/auth?`)) return
         const target = new URL(value)

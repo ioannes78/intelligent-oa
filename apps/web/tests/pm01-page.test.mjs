@@ -69,9 +69,17 @@ const stepUpOrigin = 'https://localhost:8443'
 const stepUpIssuer = 'https://127.0.0.1:9443/realms/synthetic'
 const stepUpUrl = `${stepUpIssuer}/protocol/openid-connect/auth?redirect_uri=${encodeURIComponent(`${stepUpOrigin}/oidc/pm01/callback`)}`
 const profileDenied = () => json({ ...ids, error: { code: 'ACCESS_DENIED', safeMessage: '无权执行此操作。', retryable: false } }, 403)
-const stepUpAck = value => new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store', 'X-OA-Step-Up-Location': value } })
+const stepUpAck = (value, body) => {
+  const headers = { 'Cache-Control': 'no-store', 'X-OA-Step-Up-Location': value }
+  if (body === undefined) return new Response(null, { status: 204, headers })
+  // The Response constructor rejects a stream for a 204, but Chrome exposes one on a network response.
+  const response = new Response(body, { headers })
+  return Object.defineProperty(response, 'status', { value: 204 })
+}
 
-for (const [label, target] of [['uses a single protected start then explicit navigation', stepUpUrl],
+for (const [label, target, body] of [['uses a single protected start then explicit navigation', stepUpUrl],
+  ['accepts a 204 with an empty body stream', stepUpUrl, ''],
+  ['rejects a 204 with an unexpected body', stepUpUrl, 'unexpected'],
   ['does not navigate to an unexpected issuer', stepUpUrl.replace('127.0.0.1', 'example.invalid')],
   ['does not navigate to an unexpected callback', stepUpUrl.replace('localhost', 'example.invalid')]]) {
   test(`PM-01 step-up ${label}`, async t => {
@@ -94,10 +102,11 @@ for (const [label, target] of [['uses a single protected start then explicit nav
     assert.equal(write.init.mode, 'same-origin')
     assert.equal(write.init.referrerPolicy, 'no-referrer')
     assert.equal(write.init.body, undefined)
-    write.resolve(stepUpAck(target))
+    write.resolve(stepUpAck(target, body))
     await escalating
-    assert.deepEqual(f.navigations, target === stepUpUrl ? [stepUpUrl] : [])
-    assert.equal(f.page.state.kind, target === stepUpUrl ? 'step-up-pending' : 'error')
+    const allowed = target === stepUpUrl && !body
+    assert.deepEqual(f.navigations, allowed ? [stepUpUrl] : [])
+    assert.equal(f.page.state.kind, allowed ? 'step-up-pending' : 'error')
   })
 }
 
